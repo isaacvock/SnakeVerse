@@ -1,0 +1,12 @@
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - r-base
+  - r-optparse
+  - r-dplyr
+  - r-readr
+  - r-tidyr
+  - r-data.table
+  - r-mass
+  - bioconductor-edger

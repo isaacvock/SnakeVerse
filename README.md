@@ -11,6 +11,10 @@ It currently supports:
 - mutational-profiling RBP binding workflows (`mutational_profiling`:
   TRIBE/HyperTRIBE, STAMP, PIE-seq, MAPIT-seq) with SNP/anomaly masking,
   strand-aware wide per-nucleotide base counts, and editing-rate/count tracks
+- nucleotide recoding RNA-seq workflows (`nrseq`: TimeLapse-seq, SLAM-seq,
+  TUC-seq, 3'-end QuantSeq SLAM, and BAM-to-EZbakR) with STAR or HISAT-3N,
+  multi-feature assignment (genes, exons, TECs, exonic bins, junctions, 3' UTRs),
+  EZbakR Arrow/cB/cUP tables, and color-graded mutation-stratified browser tracks
 
 Snakemake remains the runner. The local `ngsflow.py` script only creates,
 explains, and validates configuration files; it never submits or executes the
@@ -241,6 +245,18 @@ python config/bin/ngsflow.py init-run \
 
 Other `mutational_profiling` recipes: `stamp` (`CT`) and `dual_deaminase` (`AG, CT`).
 
+Nucleotide recoding RNA-seq (`nrseq` — TimeLapse-seq, SLAM-seq, TUC-seq, QuantSeq SLAM):
+
+```bash
+python config/bin/ngsflow.py init-run \
+  --assay nrseq \
+  --recipe timelapse_star \
+  --genome hg38 \
+  --run-name nrseq_timelapse
+```
+
+Other `nrseq` recipes: `isoform_star_rsem` (STAR + RSEM + TECs/exonic bins/junctions), `conversion_hisat3n` (HISAT-3N conversion-aware alignment), `quantseq_3putr` (3'-end annotated or de novo PAS 3' UTRs), and `from_bam` (`preprocessing.input_stage: aligned_bam`).
+
 Switch among initialized runs with:
 
 ```bash
@@ -470,6 +486,39 @@ tracks/editing/<sample>.<mut_type>.edit_count.<plus|minus>.bw
 - **Editing tracks (`modules.editing_tracks`):** Enabled by default; set
   `modules.editing_tracks.enabled: false` to skip track generation or
   `emit_bedgraph: true` to also write `.bedGraph.gz` files.
+
+## Nucleotide Recoding RNA-seq (`nrseq`)
+
+The `nrseq` assay ports `fastq2EZbakR`'s metabolic RNA labeling workflows into
+SnakeVerse with five catalog recipes:
+
+- `timelapse_star`: STAR alignment, gene + exon assignment, EZbakR Arrow/cB tables, and BigWig + IGV session tracks.
+- `isoform_star_rsem`: STAR + RSEM isoform quantification alongside RSEM TECs, DEXSeq-style exonic bins, and splice junctions.
+- `conversion_hisat3n`: Three-letter HISAT-3N alignment for heavily labeled libraries plus aligner-agnostic genome-BAM TECs.
+- `quantseq_3putr`: Cutadapt poly(A) trimming and 3'-end UTR assignment (`mode: annotated` or `mode: denovo` PAS clustering).
+- `from_bam`: Starts directly from pre-aligned BAMs (`preprocessing.input_stage: aligned_bam`, using `bam` and `layout` sample columns).
+
+Key `nrseq` outputs under `results/<run>/`:
+
+```text
+ezbakr/arrow_dataset/sample=<sample>/part-0.parquet       Hive-partitioned Parquet dataset for EZbakR
+ezbakr/cB.csv.gz                                          summarized fragment-by-feature mutation counts
+tracks/mutation_stratified/<sample>.<mut>.<0..5>.<pos|min>.<bw|tdf>
+tracks/mutation_stratified/igv_session.xml                portable pre-overlaid IGV v8 color-graded track session
+qc/nrseq/nrseq_*_mqc.yaml                                 MultiQC mutation rates, 12-base spectrum, and read histogram
+```
+
+- **Overlapping mates & read-end masking (`modules.read_mutation_counts`):**
+  Defaults to `overlap_resolution: quality_first` (`prefer_mutant` optional) and
+  standard Phred `min_base_quality: 30`; `min_end_distance` masks read ends
+  consistently from both mutation numerators and mutable-base denominators.
+- **Browser tracks (`modules.mutation_tracks`):** Defaults to `format: bigwig`
+  with an auto-generated `igv_session.xml` grouping cumulative bins `0..5` into
+  color-graded `MergedTrack` panels; `format: tdf` and `format: both` are also
+  supported.
+- **Metadata flexibility:** SnakeVerse intentionally does not auto-generate an
+  `EZbakR` `metadf`; users define experimental metadata (`tl`, knockouts,
+  pulses/chases) directly in R when constructing `EZbakRData(cB, metadf)`.
 
 ## Adapter Trimming
 

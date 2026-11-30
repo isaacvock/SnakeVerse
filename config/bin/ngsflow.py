@@ -184,20 +184,31 @@ def module_enabled(config: dict[str, Any], name: str) -> bool:
 
 def required_tools(config: dict[str, Any], rows: list[dict[str, str]]) -> list[str]:
     tools: list[str] = []
-    if module_enabled(config, "fastq_qc"):
-        tools.append("fastqc")
-    if any(row.get("sra_id") and not row.get("fastq_1") for row in rows):
-        tools.append("sra_tools")
-    for name in ("trimming", "alignment", "gene_counts", "peak_calling"):
+    stage = (
+        str((config.get("preprocessing", {}) or {}).get("input_stage") or "raw")
+        .strip()
+        .lower()
+    )
+    if stage == "aligned_bam":
+        tools.append("samtools")
+    else:
+        if module_enabled(config, "fastq_qc"):
+            tools.append("fastqc")
+        if any(row.get("sra_id") and not row.get("fastq_1") for row in rows):
+            tools.append("sra_tools")
+        for name in ("trimming", "alignment"):
+            if module_enabled(config, name):
+                tools.append(str(module(config, name).get("tool") or ""))
+        if module_enabled(config, "inline_barcode_demultiplexing") and stage == "raw":
+            tools.append("cutadapt")
+        if any(row.get("inline_barcodes") for row in rows):
+            tools.append("cutadapt")
+        if module_enabled(config, "umi_extraction") and stage != "umi_extracted":
+            tools.append("umi_tools")
+
+    for name in ("gene_counts", "peak_calling"):
         if module_enabled(config, name):
             tools.append(str(module(config, name).get("tool") or ""))
-    stage = str((config.get("preprocessing", {}) or {}).get("input_stage", "raw"))
-    if module_enabled(config, "inline_barcode_demultiplexing") and stage == "raw":
-        tools.append("cutadapt")
-    if any(row.get("inline_barcodes") for row in rows):
-        tools.append("cutadapt")
-    if module_enabled(config, "umi_extraction") and stage != "umi_extracted":
-        tools.append("umi_tools")
     if module_enabled(config, "umi_deduplication"):
         tools.extend(["umi_tools", "samtools"])
     if any(
@@ -210,9 +221,30 @@ def required_tools(config: dict[str, Any], rows: list[dict[str, str]]) -> list[s
             "anomaly_calling",
             "mutation_counts",
             "editing_tracks",
+            "read_mutation_counts",
+            "feature_assignment",
+            "mutation_tracks",
         )
     ):
         tools.append("samtools")
+    if config.get("assay") == "nrseq" and module_enabled(config, "feature_assignment"):
+        fa = module(config, "feature_assignment")
+        feats = fa.get("features", {}) if isinstance(fa.get("features"), dict) else {}
+        if any(
+            bool(feats.get(k))
+            for k in ("genes", "exons", "transcripts", "exonic_bins", "three_prime_utr")
+        ):
+            tools.append("featurecounts")
+        utr_cfg = (
+            fa.get("three_prime_utr", {})
+            if isinstance(fa.get("three_prime_utr"), dict)
+            else {}
+        )
+        if (
+            bool(feats.get("three_prime_utr"))
+            and str(utr_cfg.get("mode", "annotated")).strip().lower() == "denovo"
+        ):
+            tools.append("bedtools")
     if any(
         module_enabled(config, name)
         for name in ("coverage", "crosslink_sites", "enrichment")
@@ -320,26 +352,31 @@ def command_init_run(args: argparse.Namespace) -> None:
         )
     pointer = write_active_pointer(config_root, args.run_name)
     print(f"activate {display_path(pointer, project_root)}")
+    run_doc = load_yaml(config_root / "runs" / f"{args.run_name}.yaml")
+    stage = str((run_doc.get("preprocessing") or {}).get("input_stage") or "raw")
+    alignment_cfg = (run_doc.get("modules") or {}).get("alignment") or {}
+    alignment_tool = alignment_cfg.get("tool")
+
     print("\nEdit these files in order:")
+    input_noun = "BAM" if stage == "aligned_bam" else "FASTQ"
     print(
-        f"  1. config/samples/{args.run_name}.tsv - replace example samples and FASTQ paths"
+        f"  1. config/samples/{args.run_name}.tsv - replace example samples and {input_noun} paths"
     )
     print(
         f"  2. config/references/{args.genome}.yaml - set FASTA, annotation, and any ready index"
     )
     print(
-        f"  3. config/runs/{args.run_name}.yaml - review adapters, modules, and resources"
+        f"  3. config/runs/{args.run_name}.yaml - review modules, features, and resources"
     )
-    alignment_tool = (
-        load_yaml(config_root / "runs" / f"{args.run_name}.yaml")
-        .get("modules", {})
-        .get("alignment", {})
-        .get("tool")
-    )
-    print(f"  4. config/tools/{alignment_tool}.yaml - review alignment policy")
-    print(
-        "  5. Other files in config/tools/ - adjust advanced tool behavior only when needed"
-    )
+    if alignment_cfg.get("enabled", False) and alignment_tool:
+        print(f"  4. config/tools/{alignment_tool}.yaml - review alignment policy")
+        print(
+            "  5. Other files in config/tools/ - adjust advanced tool behavior only when needed"
+        )
+    else:
+        print(
+            "  4. Files in config/tools/ - adjust advanced tool behavior only when needed"
+        )
     print("\nThen run:")
     print("  python config/bin/ngsflow.py explain")
     print("  python config/bin/ngsflow.py validate")
@@ -413,16 +450,20 @@ def print_default_explanation(config: dict[str, Any]) -> None:
         print("  " + ", ".join(inactive_tools))
     trimming = module(config, "trimming")
     alignment = module(config, "alignment")
+    stage = str((config.get("preprocessing") or {}).get("input_stage") or "raw")
     print("\nReview first:")
-    print(
-        f"  adapters   mode={(trimming.get('adapters') or {}).get('mode', '<unset>')} (run file)"
-    )
-    print(
-        f"  alignment  {alignment.get('tool', '<unset>')} (run file + matching tool file)"
-    )
+    if stage == "aligned_bam":
+        print("  input      preprocessing.input_stage=aligned_bam (sample sheet BAM paths)")
+    else:
+        print(
+            f"  adapters   mode={(trimming.get('adapters') or {}).get('mode', '<unset>')} (run file)"
+        )
+        print(
+            f"  alignment  {alignment.get('tool', '<unset>')} (run file + matching tool file)"
+        )
     print("  reference  required fields depend on the enabled modules")
     print(
-        "\nMore detail: ngsflow.py explain trimming | alignment | reference | tool <name>"
+        "\nMore detail: ngsflow.py explain preprocessing | trimming | alignment | mutations | features | ezbakr | reference | tool <name>"
     )
 
 
@@ -448,15 +489,16 @@ def command_explain(args: argparse.Namespace) -> None:
             "The run file selects the aligner; its available tool file controls advanced CLI behavior."
         )
         print(f"  selection: {settings}")
-        print(
-            f"  tool file: {config['_ngsflow'].get('tool_files', {}).get(tool, '<missing>')}"
-        )
-        print(
-            f"  index: {(config.get('reference', {}).get('indexes', {}) or {}).get(tool) or '<build from FASTA>'}"
-        )
+        if tool:
+            print(
+                f"  tool file: {config['_ngsflow'].get('tool_files', {}).get(tool, '<missing>')}"
+            )
+            print(
+                f"  index: {(config.get('reference', {}).get('indexes', {}) or {}).get(tool) or '<build from FASTA>'}"
+            )
     elif topic[0] == "preprocessing":
         print(
-            "FASTQ preprocessing is configured by preprocessing.input_stage and reusable modules."
+            "Input stage and FASTQ preprocessing are configured by preprocessing.input_stage and reusable modules."
         )
         print(
             f"  input_stage: {(config.get('preprocessing', {}) or {}).get('input_stage', 'raw')}"
@@ -464,11 +506,34 @@ def command_explain(args: argparse.Namespace) -> None:
         for name in ("inline_barcode_demultiplexing", "umi_extraction", "trimming"):
             print(f"  {name}: {module(config, name)}")
     elif topic[0] == "mutations":
+        if config.get("assay") == "nrseq":
+            print(
+                "NR-seq mutation calling, anomaly masking, and browser tracks are configured in the run file:"
+            )
+            for name in (
+                "anomaly_calling",
+                "read_mutation_counts",
+                "site_mutation_counts",
+                "mutation_tracks",
+            ):
+                print(f"  {name}: {module(config, name)}")
+        else:
+            print(
+                "Mutational profiling is configured in the run file under anomaly_calling, mutation_counts, and editing_tracks."
+            )
+            for name in ("anomaly_calling", "mutation_counts", "editing_tracks"):
+                print(f"  {name}: {module(config, name)}")
+    elif topic[0] == "features":
         print(
-            "Mutational profiling is configured in the run file under anomaly_calling, mutation_counts, and editing_tracks."
+            "NR-seq per-read feature assignment is configured under modules.feature_assignment:"
         )
-        for name in ("anomaly_calling", "mutation_counts", "editing_tracks"):
-            print(f"  {name}: {module(config, name)}")
+        print(f"  feature_assignment: {module(config, 'feature_assignment')}")
+    elif topic[0] == "ezbakr":
+        print(
+            "EZbakR table outputs and site-level mutation tables are configured in the run file:"
+        )
+        print(f"  ezbakr_tables: {module(config, 'ezbakr_tables')}")
+        print(f"  site_mutation_counts: {module(config, 'site_mutation_counts')}")
     elif topic[0] == "reference":
         print(f"Reference file: {config['_ngsflow']['reference_file']}")
         print(
@@ -495,7 +560,7 @@ def command_explain(args: argparse.Namespace) -> None:
         print(tool_path.read_text(encoding="utf-8").rstrip())
     else:
         raise ValueError(
-            "Explain topics: preprocessing, trimming, alignment, mutations, reference, or tool <name>"
+            "Explain topics: preprocessing, trimming, alignment, mutations, features, ezbakr, reference, or tool <name>"
         )
 
 
@@ -505,6 +570,7 @@ def validate_with_workflow(config: dict[str, Any]) -> tuple[list[str], list[str]
     lib_dir = project_root / "workflow" / "lib"
     if str(lib_dir) not in sys.path:
         sys.path.insert(0, str(lib_dir))
+    from samples import input_stage as resolve_input_stage
     from samples import load_samples as load_workflow_samples
     from validation import validate_resolved_config
 
@@ -512,6 +578,7 @@ def validate_with_workflow(config: dict[str, Any]) -> tuple[list[str], list[str]
         str(config.get("samples") or ""),
         str(config.get("assay") or ""),
         config.get("_ngsflow", {}).get("project_root"),
+        resolve_input_stage(config),
     )
     return validate_resolved_config(config, samples)
 

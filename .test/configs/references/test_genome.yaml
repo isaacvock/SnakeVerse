@@ -10,5 +10,6 @@ reference:
     # Exercise creation at a configured-but-not-yet-existing index directory.
     star: .test/results/rnaseq/reference/star/configured_index
     bwa_mem2:
+    hisat3n:
   effective_genome_size: 46709983
   macs3_genome_size: 46709983

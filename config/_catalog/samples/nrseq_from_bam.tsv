@@ -1,0 +1,8 @@
+sample_id	unit_id	bam	layout	condition	replicate	strandedness	library_type
+WT_s4U_rep1	L001	bams/WT_s4U_rep1.bam	paired	WT	1	reverse	treated
+WT_s4U_rep2	L001	bams/WT_s4U_rep2.bam	paired	WT	2	reverse	treated
+WT_no4sU_ctl	L001	bams/WT_no4sU_ctl.bam	paired	WT	1	reverse	negative_control
+# Used when preprocessing.input_stage is aligned_bam (BAM-to-EZbakR mode).
+# Note: input BAM alignments must carry valid MD tags for read_mutation_counts.
+# layout: single or paired. strandedness: reverse, forward, or unstranded.
+# library_type: treated or negative_control.

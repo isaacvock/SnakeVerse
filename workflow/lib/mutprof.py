@@ -10,7 +10,9 @@ VALID_BASES = frozenset(("A", "C", "G", "T"))
 VALID_MUT_TYPES = frozenset(
     f"{r}{a}" for r in "ACGT" for a in "ACGT" if r != a
 )
-ANOMALY_MODES = frozenset(("auto", "controls", "treated", "all_samples"))
+ANOMALY_MODES = frozenset(
+    ("auto", "controls", "controls_only", "treated", "all_samples")
+)
 VALID_LIBRARY_TYPES = frozenset(("treated", "negative_control"))
 
 
@@ -21,14 +23,25 @@ def _module(config: dict[str, Any], name: str) -> dict[str, Any]:
 
 def normalize_mutprof_library_type(raw: str) -> str:
     value = (raw or "").strip().lower()
-    if value == "negative control":
+    if value in {"negative control", "unlabeled", "unlabeled_control", "control"}:
         return "negative_control"
+    if value == "labeled":
+        return "treated"
     return value
 
 
-def parse_configured_mut_types(config: dict[str, Any]) -> list[str]:
-    """Return validated uppercase 2-letter RNA mutation types (e.g. ['AG', 'CT'])."""
-    raw = _module(config, "mutation_counts").get("mut_types")
+def parse_configured_mut_types(
+    config: dict[str, Any], module_name: str | None = None
+) -> list[str]:
+    """Return validated uppercase 2-letter RNA mutation types (e.g. ['AG', 'CT'] or ['TC'])."""
+    if module_name is not None:
+        chosen_mod = module_name
+    elif "read_mutation_counts" in (config.get("modules") or {}):
+        chosen_mod = "read_mutation_counts"
+    else:
+        chosen_mod = "mutation_counts"
+
+    raw = _module(config, chosen_mod).get("mut_types")
     tokens: list[str] = []
     if isinstance(raw, str):
         tokens = [item.strip().upper() for item in raw.split(",") if item.strip()]
@@ -40,22 +53,22 @@ def parse_configured_mut_types(config: dict[str, Any]) -> list[str]:
                     tokens.append(cleaned)
     elif raw is not None:
         raise ValueError(
-            "modules.mutation_counts.mut_types must be a list or comma-separated string"
+            f"modules.{chosen_mod}.mut_types must be a list or comma-separated string"
         )
 
     deduped: list[str] = []
     for mt in tokens:
         if mt not in VALID_MUT_TYPES:
             raise ValueError(
-                f"Invalid mutation type '{mt}' in modules.mutation_counts.mut_types; "
-                "expected two distinct ACGT bases such as AG or CT"
+                f"Invalid mutation type '{mt}' in modules.{chosen_mod}.mut_types; "
+                "expected two distinct ACGT bases such as AG, CT, or TC"
             )
         if mt not in deduped:
             deduped.append(mt)
 
     if not deduped:
         raise ValueError(
-            "modules.mutation_counts.mut_types must specify at least one mutation type (e.g. [AG])"
+            f"modules.{chosen_mod}.mut_types must specify at least one mutation type"
         )
     return deduped
 
@@ -85,7 +98,7 @@ def anomaly_calling_selection(
         if controls:
             return controls, False
         return treated, True
-    if mode == "controls":
+    if mode in {"controls", "controls_only"}:
         return controls, False
     if mode == "treated":
         return treated, True
@@ -109,13 +122,15 @@ def render_anomaly_calling_args(
 ) -> str:
     settings = _module(config, "anomaly_calling")
     _, use_target_thresholds = anomaly_calling_selection(config, samples)
+    no_ctl = settings.get("no_control")
+    no_ctl_cfg = no_ctl if (use_target_thresholds and isinstance(no_ctl, dict)) else {}
 
     min_bq = int(settings.get("min_base_quality", 30))
-    min_depth = int(settings.get("min_depth", 5))
-    min_alt = int(settings.get("min_alt", 3))
-    min_freq = float(settings.get("min_freq", 0.25))
-    err_rate = float(settings.get("err_rate", 0.002))
-    p_cutoff = float(settings.get("p_cutoff", 1e-4))
+    min_depth = int(no_ctl_cfg.get("min_depth", settings.get("min_depth", 5)))
+    min_alt = int(no_ctl_cfg.get("min_alt", settings.get("min_alt", 3)))
+    min_freq = float(no_ctl_cfg.get("min_freq", settings.get("min_freq", 0.25)))
+    err_rate = float(no_ctl_cfg.get("err_rate", settings.get("err_rate", 0.002)))
+    p_cutoff = float(no_ctl_cfg.get("p_cutoff", settings.get("p_cutoff", 1e-4)))
 
     parts = [
         "--min-base-quality",
@@ -132,15 +147,44 @@ def render_anomaly_calling_args(
         str(p_cutoff),
     ]
 
-    if use_target_thresholds and bool(_module(config, "mutation_counts").get("enabled", False)):
+    has_mut_mod = bool(_module(config, "mutation_counts").get("enabled", False)) or bool(
+        _module(config, "read_mutation_counts").get("enabled", False)
+    )
+    if use_target_thresholds and has_mut_mod:
         mut_types = parse_configured_mut_types(config)
-        target_min_freq = float(settings.get("target_min_freq", 0.90))
+        default_target_freq = (
+            float(no_ctl_cfg["min_freq"])
+            if ("min_freq" in no_ctl_cfg and "target_min_freq" not in no_ctl_cfg and "target_min_freq" not in settings)
+            else 0.90
+        )
+        target_min_freq = float(
+            no_ctl_cfg.get(
+                "target_min_freq", settings.get("target_min_freq", default_target_freq)
+            )
+        )
         parts.extend(
             [
                 "--target-mut-types",
                 shlex.quote(",".join(mut_types)),
                 "--target-min-freq",
                 str(target_min_freq),
+            ]
+        )
+
+    max_samples = int(no_ctl_cfg.get("max_samples", settings.get("max_samples", -1)))
+    if max_samples >= 1:
+        strategy = str(
+            no_ctl_cfg.get("sample_strategy", settings.get("sample_strategy", "depth"))
+        ).strip().lower()
+        seed = int(no_ctl_cfg.get("random_seed", settings.get("random_seed", 42)))
+        parts.extend(
+            [
+                "--max-samples",
+                str(max_samples),
+                "--sample-strategy",
+                shlex.quote(strategy),
+                "--random-seed",
+                str(seed),
             ]
         )
 

@@ -8,6 +8,7 @@ INDEX_KEYS = {
     "bowtie2": "bowtie2",
     "star": "star",
     "bwa_mem2": "bwa_mem2",
+    "hisat3n": "hisat3n",
 }
 
 STAR_INDEX_FILES = (
@@ -21,13 +22,75 @@ STAR_INDEX_FILES = (
     "genomeParameters.txt",
 )
 
+VALID_ACGT = frozenset(("A", "C", "G", "T"))
+
 
 def genome_name(config: dict[str, Any]) -> str:
     return str(config.get("reference", {}).get("name") or "genome")
 
 
 def genome_slug(config: dict[str, Any]) -> str:
-    return "".join(char if char.isalnum() or char in ("-", "_", ".") else "_" for char in genome_name(config))
+    return "".join(
+        char if char.isalnum() or char in ("-", "_", ".") else "_"
+        for char in genome_name(config)
+    )
+
+
+def _normalize_base_change_token(raw: str) -> str:
+    cleaned = raw.strip().upper().replace(" ", "")
+    if "," in cleaned:
+        parts = [p for p in cleaned.split(",") if p]
+        if len(parts) == 2 and parts[0] in VALID_ACGT and parts[1] in VALID_ACGT and parts[0] != parts[1]:
+            return f"{parts[0]},{parts[1]}"
+    elif len(cleaned) == 2 and cleaned[0] in VALID_ACGT and cleaned[1] in VALID_ACGT and cleaned[0] != cleaned[1]:
+        return f"{cleaned[0]},{cleaned[1]}"
+    raise ValueError(
+        f"Invalid HISAT-3N base_change '{raw}'; expected 'REF,ALT' such as 'T,C' or 'G,A'"
+    )
+
+
+def hisat3n_base_change(config: dict[str, Any]) -> str:
+    """Resolve `FROM,TO` base change for HISAT-3N from alignment module or mutation counts."""
+    aln_mod = (config.get("modules") or {}).get("alignment", {}) or {}
+    explicit = str(aln_mod.get("base_change") or "").strip()
+    if explicit and explicit.lower() != "auto":
+        return _normalize_base_change_token(explicit)
+
+    for mod_name in ("read_mutation_counts", "mutation_counts"):
+        mod = (config.get("modules") or {}).get(mod_name, {}) or {}
+        raw_mt = mod.get("mut_types")
+        tokens: list[str] = []
+        if isinstance(raw_mt, str):
+            tokens = [t.strip() for t in raw_mt.split(",") if t.strip()]
+        elif isinstance(raw_mt, (list, tuple)):
+            for item in raw_mt:
+                tokens.extend(t.strip() for t in str(item).split(",") if t.strip())
+        if tokens:
+            return _normalize_base_change_token(tokens[0])
+
+    return "T,C"
+
+
+def hisat3n_repeat_index(config: dict[str, Any]) -> bool:
+    tool_idx = (
+        ((config.get("tools") or {}).get("hisat3n", {}) or {})
+        .get("params", {})
+        or {}
+    ).get("index", {}) or {}
+    mod_idx = (
+        (((config.get("modules") or {}).get("alignment", {}) or {}).get("params", {}) or {})
+        .get("index", {})
+        or {}
+    )
+    if "repeat_index" in mod_idx:
+        return bool(mod_idx.get("repeat_index"))
+    return bool(tool_idx.get("repeat_index", False))
+
+
+def hisat3n_index_slug(config: dict[str, Any]) -> str:
+    bc_tag = hisat3n_base_change(config).replace(",", "")
+    rep_tag = "_repeat" if hisat3n_repeat_index(config) else ""
+    return f"{genome_slug(config)}_{bc_tag}{rep_tag}"
 
 
 def configured_index(config: dict[str, Any], aligner: str) -> str:
@@ -68,6 +131,12 @@ def configured_index_is_ready(config: dict[str, Any], aligner: str) -> bool:
     if aligner == "bwa_mem2":
         suffixes = (".0123", ".amb", ".ann", ".bwt.2bit.64", ".pac")
         return all(Path(str(index_path) + suffix).exists() for suffix in suffixes)
+    if aligner == "hisat3n":
+        parent = index_path.parent
+        if not parent.exists():
+            return False
+        matches = list(parent.glob(f"{index_path.name}.3n.*.ht2*"))
+        return len(matches) >= 6
     return index_path.exists()
 
 
@@ -76,12 +145,14 @@ def index_requires_build(config: dict[str, Any], aligner: str) -> bool:
 
 
 def generated_index_dir(config: dict[str, Any], results_dir: str, aligner: str) -> str:
+    if aligner == "hisat3n":
+        return f"{results_dir}/reference/hisat3n/{hisat3n_index_slug(config)}"
     return f"{results_dir}/reference/{aligner}/{genome_slug(config)}"
 
 
 def generated_index_prefix(config: dict[str, Any], results_dir: str, aligner: str) -> str:
     index_dir = generated_index_dir(config, results_dir, aligner)
-    if aligner in {"bowtie2", "bwa_mem2"}:
+    if aligner in {"bowtie2", "bwa_mem2", "hisat3n"}:
         return f"{index_dir}/{genome_slug(config)}"
     return index_dir
 

@@ -1,0 +1,26 @@
+# HISAT-3N conversion-aware index construction and RNA alignment settings.
+# SnakeVerse supplies the genome FASTA, splice-site annotations (from GTF when
+# provided), index prefix, input reads, threads, --base-change (derived from the
+# run's configured mutation type unless overridden in modules.alignment.base_change),
+# --rna-strandness, and sorted BAM output paths.
+# Docs: https://daehwankimlab.github.io/hisat2/hisat-3n/
+tool: hisat3n
+version: "0.0.3"
+
+params:
+  index:
+    # Build a repeat index (--repeat-index) alongside the standard 3N index.
+    # WARNING: requires 64-128+ GB RAM on mammalian genomes vs ~8-16 GB without it.
+    repeat_index: false
+  align:
+    # Disable soft-clipping (--no-softclip); recommended when assigning reads
+    # strictly to exonic features (nonOverlap: 0).
+    no_softclip: true
+    # Automatically pass --directional-mapping (forward) or
+    # --directional-mapping-reverse (reverse) for stranded libraries.
+    directional_mapping: true
+
+# Stage-scoped verbatim flags passed only to hisat-3n-build or hisat-3n.
+extra:
+  index: ""
+  align: ""

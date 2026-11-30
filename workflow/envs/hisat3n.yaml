@@ -1,0 +1,7 @@
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - hisat-3n>=0.0.3
+  - samtools>=1.20
+  - python>=3.10

@@ -1,0 +1,2 @@
+# CI pointer config for NR-seq aligned_bam (BAM-to-EZbakR) workflow.
+run_config: .test/configs/runs/nrseq_from_bam.yaml

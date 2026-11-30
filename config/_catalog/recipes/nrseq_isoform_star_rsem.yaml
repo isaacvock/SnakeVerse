@@ -1,0 +1,206 @@
+# Isoform- and splicing-resolved NR-seq recipe with STAR + RSEM, TECs, exonic bins, and junctions.
+schema_version: 2
+
+created_from:
+  recipe: isoform_star_rsem
+  version: 1
+
+project:
+  name: example_project
+  run_name: "{{RUN_NAME}}"
+
+assay: nrseq
+samples: config/samples/{{RUN_NAME}}.tsv
+reference: config/references/{{GENOME}}.yaml
+results_dir: results/{{RUN_NAME}}
+
+preprocessing:
+  input_stage: raw
+
+modules:
+  fastq_qc:
+    enabled: true
+
+  inline_barcode_demultiplexing:
+    enabled: false
+    read: R1
+    end: 5prime
+    max_mismatches: 1
+
+  umi_extraction:
+    enabled: false
+    method: string
+    read1:
+      role: biological
+    read2:
+      role: biological
+
+  trimming:
+    enabled: true
+    tool: fastp
+    # REQUIRED REVIEW: choose auto, sequences, or none.
+    adapters:
+      mode: auto
+      read1:
+      read2:
+
+  alignment:
+    enabled: true
+    tool: star
+    transcriptome_bam: false
+    params:
+      align:
+        alignEndsType: EndToEnd
+        outFilterType: BySJout
+        outFilterMismatchNmax: 20
+        outFilterMismatchNoverReadLmax: 1.0
+        outFilterScoreMinOverLread: 0.4
+        outFilterMatchNminOverLread: 0.4
+        outSAMattributes: "NH HI AS NM MD jI jM"
+
+  mark_duplicates:
+    enabled: false
+
+  bam_filter:
+    enabled: true
+    min_mapq: 2
+    required_flags:
+    excluded_flags: 3852
+    keep_duplicates: false
+    exclude_contigs: []
+
+  umi_deduplication:
+    enabled: false
+    method: directional
+    edit_distance: 1
+    strand_aware: true
+    spliced_is_unique: true
+    umi_tag: RX
+    qname_regex: "_(?P<umi>[ACGTN]+)$"
+
+  bam_qc:
+    enabled: true
+
+  salmon_quantification:
+    enabled: false
+    gene_results: true
+    isoform_results: true
+
+  rsem_quantification:
+    enabled: true
+    gene_results: true
+    isoform_results: true
+
+  coverage:
+    enabled: false
+    strand_mode: sample
+
+  anomaly_calling:
+    enabled: true
+    mode: controls_only
+    min_base_quality: 30
+    min_depth: 5
+    min_alt: 3
+    min_freq: 0.25
+    target_min_freq: 0.90
+    err_rate: 0.002
+    p_cutoff: 0.0001
+    no_control:
+      min_depth: 20
+      min_freq: 0.35
+      err_rate: 0.10
+      max_samples: -1
+      sample_strategy: depth
+      random_seed: 42
+      samples: []
+
+  feature_assignment:
+    enabled: true
+    features:
+      genes: true
+      exons: true
+      tec: true
+      exonic_bins: true
+      junctions: true
+      three_prime_utr: false
+      transcripts: false
+    tec:
+      mode: auto
+      end_overhang: 2
+    junctions:
+      filter_by_sj_out: true
+      filter_non_canonical: false
+      annotated_only: false
+    three_prime_utr:
+      mode: annotated
+      coverage_cutoff: 10
+      cluster_distance_bp: 100
+      cluster_min_coverage:
+      cluster_min_fraction: 0.0
+      gene_extension_bp: 0
+      false_polya_len: 7
+      require_cpa_motif: false
+      only_annotated: false
+    extra:
+      genes: "--nonOverlap 0"
+      exons: "--nonOverlap 0"
+      transcripts: "-M"
+      exonic_bins: "-M"
+      three_prime_utr: ""
+
+  read_mutation_counts:
+    enabled: true
+    mut_types: [TC]
+    min_base_quality: 30
+    min_end_distance: 0
+    indel_flank: 3
+    overlap_resolution: quality_first
+
+  ezbakr_tables:
+    enabled: true
+    formats:
+      arrow: true
+      cB: true
+      cUP: false
+    max_duckdb_memory: 8GB
+
+  site_mutation_counts:
+    enabled: false
+    min_coverage: 10
+    max_coverage: 1000000
+
+  mutation_tracks:
+    enabled: true
+    format: bigwig
+    emit_igv_session: true
+    normalize: true
+    use_exons_only: true
+    spikein_prefix: ""
+
+  multiqc:
+    enabled: true
+
+resources:
+  fastqc: {threads: 1, mem_mb: 1024, runtime_min: 30}
+  sra_tools: {threads: 4, mem_mb: 4096, runtime_min: 240}
+  fastp: {threads: 4, mem_mb: 4096, runtime_min: 120}
+  star: {threads: 12, mem_mb: 32000, runtime_min: 360}
+  star_index: {threads: 8, mem_mb: 32000, runtime_min: 480}
+  samtools_filter: {threads: 4, mem_mb: 4096, runtime_min: 120}
+  samtools_qc: {threads: 2, mem_mb: 2048, runtime_min: 60}
+  samtools_faidx: {threads: 1, mem_mb: 2048, runtime_min: 30}
+  samtools_qname_sort: {threads: 4, mem_mb: 8192, runtime_min: 120}
+  rsem_prepare_reference: {threads: 4, mem_mb: 8192, runtime_min: 180}
+  rsem: {threads: 8, mem_mb: 16384, runtime_min: 360}
+  anomaly_calling: {threads: 4, mem_mb: 8192, runtime_min: 180}
+  nrseq_flatten: {threads: 1, mem_mb: 4096, runtime_min: 60}
+  featurecounts: {threads: 8, mem_mb: 8192, runtime_min: 180}
+  nrseq_tec: {threads: 4, mem_mb: 4096, runtime_min: 120}
+  nrseq_junctions: {threads: 4, mem_mb: 4096, runtime_min: 120}
+  read_mutation_counts: {threads: 8, mem_mb: 8192, runtime_min: 240}
+  nrseq_merge: {threads: 8, mem_mb: 12288, runtime_min: 240}
+  nrseq_concat: {threads: 4, mem_mb: 4096, runtime_min: 60}
+  nrseq_normalize: {threads: 1, mem_mb: 4096, runtime_min: 60}
+  mutation_tracks: {threads: 4, mem_mb: 8192, runtime_min: 120}
+  nrseq_qc: {threads: 4, mem_mb: 4096, runtime_min: 60}
+  multiqc: {threads: 1, mem_mb: 2048, runtime_min: 60}

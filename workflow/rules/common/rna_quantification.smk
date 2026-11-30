@@ -1,5 +1,50 @@
 from params import render_featurecounts_for_config, render_tool_params, resource_value, tool_extra
-from samples import rsem_strandedness_arg, sample_layout
+from samples import processed_sample_layout, rsem_strandedness_arg
+
+
+QUANT_TX_BAM = (
+    f"{RESULTS_DIR}/bam/transcriptome_umi_dedup/{{sample}}.bam"
+    if (
+        module_enabled("umi_deduplication")
+        and (salmon_quant_enabled() or rsem_quant_enabled() or needs_transcriptome_bam())
+    )
+    else f"{RESULTS_DIR}/bam/transcriptome/{{sample}}.bam"
+)
+
+
+if (
+    module_enabled("umi_deduplication")
+    and needs_transcriptome_bam()
+):
+    rule filter_transcriptome_bam_umi_dedup:
+        input:
+            tx_bam=f"{RESULTS_DIR}/bam/transcriptome/{{sample}}.bam",
+            genome_bam=lambda wildcards: umi_dedup_bam_path(wildcards.sample),
+            genome_bai=lambda wildcards: umi_dedup_bai_path(wildcards.sample)
+        output:
+            bam=temp(f"{RESULTS_DIR}/bam/transcriptome_umi_dedup/{{sample}}.bam")
+        log:
+            f"{RESULTS_DIR}/logs/umi_tools/filter_transcriptome_bam.{{sample}}.log"
+        threads:
+            int(resource_value(config, "samtools_filter", "threads", 4))
+        resources:
+            mem_mb=int(resource_value(config, "samtools_filter", "mem_mb", 4096)),
+            runtime_min=int(resource_value(config, "samtools_filter", "runtime_min", 60))
+        conda:
+            workflow_file("envs/samtools.yaml")
+        shell:
+            """
+            set -euo pipefail
+            mkdir -p $(dirname {output.bam:q}) $(dirname {log:q})
+            qnames=$(mktemp --tmpdir=$(dirname {output.bam:q}) {wildcards.sample}.qnames.XXXXXX.txt)
+            trap 'rm -f "$qnames"' EXIT
+            samtools view -@ {threads} {input.genome_bam:q} | cut -f1 | LC_ALL=C sort -u > "$qnames"
+            if [ -s "$qnames" ]; then
+                samtools view -@ {threads} -b -N "$qnames" -o {output.bam:q} {input.tx_bam:q} > {log:q} 2>&1
+            else
+                samtools view -@ {threads} -b -H -o {output.bam:q} {input.tx_bam:q} > {log:q} 2>&1
+            fi
+            """
 
 
 rule featurecounts:
@@ -130,7 +175,7 @@ if salmon_quant_enabled():
     if salmon_result_enabled("gene_results"):
         rule salmon_quant:
             input:
-                bam=f"{RESULTS_DIR}/bam/transcriptome/{{sample}}.bam",
+                bam=QUANT_TX_BAM,
                 transcripts=f"{RESULTS_DIR}/reference/salmon/{GENOME_SLUG}.transcripts.fa",
                 gtf=lambda wildcards: config["reference"]["gtf"]
             output:
@@ -160,7 +205,7 @@ if salmon_quant_enabled():
     else:
         rule salmon_quant:
             input:
-                bam=f"{RESULTS_DIR}/bam/transcriptome/{{sample}}.bam",
+                bam=QUANT_TX_BAM,
                 transcripts=f"{RESULTS_DIR}/reference/salmon/{GENOME_SLUG}.transcripts.fa"
             output:
                 isoforms=f"{RESULTS_DIR}/counts/salmon/{{sample}}/quant.sf"
@@ -207,69 +252,61 @@ if rsem_quant_enabled():
             extra=lambda wildcards: tool_extra(config, "rsem", section="prepare_reference")
         shell:
             """
-            mkdir -p $(dirname {params.prefix}) $(dirname {log})
-            rsem-prepare-reference --gtf {input.gtf} {params.rendered} {params.extra} \
-                {input.fasta} {params.prefix} > {log} 2>&1
+            set -euo pipefail
+            mkdir -p $(dirname {params.prefix:q}) $(dirname {log:q})
+            tmp_dir=""
+            cleanup() {{ if [ -n "$tmp_dir" ]; then rm -rf "$tmp_dir"; fi; }}
+            trap cleanup EXIT
+            fa={input.fasta:q}
+            gtf={input.gtf:q}
+            if head -n 5 "$fa" | LC_ALL=C grep -q $'\\r'; then
+                tmp_dir=$(mktemp -d)
+                tr -d '\\r' < "$fa" > "$tmp_dir/genome.fa"
+                fa="$tmp_dir/genome.fa"
+            fi
+            if head -n 5 "$gtf" | LC_ALL=C grep -q $'\\r'; then
+                if [ -z "$tmp_dir" ]; then tmp_dir=$(mktemp -d); fi
+                tr -d '\\r' < "$gtf" > "$tmp_dir/annot.gtf"
+                gtf="$tmp_dir/annot.gtf"
+            fi
+            rsem-prepare-reference --gtf "$gtf" {params.rendered} {params.extra} \
+                "$fa" {params.prefix:q} > {log:q} 2>&1
             """
 
+    _RSEM_OUTS = {
+        "isoforms": f"{RESULTS_DIR}/counts/rsem/{{sample}}/{{sample}}.isoforms.results"
+    }
     if rsem_result_enabled("gene_results"):
-        rule rsem_quant:
-            input:
-                bam=f"{RESULTS_DIR}/bam/transcriptome/{{sample}}.bam",
-                reference=f"{RESULTS_DIR}/reference/rsem/{GENOME_SLUG}/.snakeverse_rsem_reference.done"
-            output:
-                genes=f"{RESULTS_DIR}/counts/rsem/{{sample}}/{{sample}}.genes.results",
-                isoforms=f"{RESULTS_DIR}/counts/rsem/{{sample}}/{{sample}}.isoforms.results"
-            log:
-                f"{RESULTS_DIR}/logs/rsem/{{sample}}.log"
-            threads:
-                int(resource_value(config, "rsem", "threads", 8))
-            resources:
-                mem_mb=int(resource_value(config, "rsem", "mem_mb", 8192)),
-                runtime_min=int(resource_value(config, "rsem", "runtime_min", 180))
-            conda:
-                workflow_file("envs/rsem.yaml")
-            params:
-                reference_prefix=lambda wildcards: f"{RESULTS_DIR}/reference/rsem/{GENOME_SLUG}/{GENOME_SLUG}",
-                output_prefix=lambda wildcards: f"{RESULTS_DIR}/counts/rsem/{wildcards.sample}/{wildcards.sample}",
-                paired=lambda wildcards: "--paired-end" if sample_layout(SAMPLES, wildcards.sample) == "paired" else "",
-                strandedness=lambda wildcards: rsem_strandedness_arg(SAMPLES, wildcards.sample),
-                rendered=lambda wildcards: render_tool_params(config, "rsem", section="quant"),
-                extra=lambda wildcards: tool_extra(config, "rsem", section="quant")
-            shell:
-                """
-                mkdir -p $(dirname {params.output_prefix}) $(dirname {log})
-                rsem-calculate-expression --alignments {params.paired} {params.strandedness} -p {threads} \
-                    {params.rendered} {params.extra} {input.bam} \
-                    {params.reference_prefix} {params.output_prefix} > {log} 2>&1
-                """
-    else:
-        rule rsem_quant:
-            input:
-                bam=f"{RESULTS_DIR}/bam/transcriptome/{{sample}}.bam",
-                reference=f"{RESULTS_DIR}/reference/rsem/{GENOME_SLUG}/.snakeverse_rsem_reference.done"
-            output:
-                isoforms=f"{RESULTS_DIR}/counts/rsem/{{sample}}/{{sample}}.isoforms.results"
-            log:
-                f"{RESULTS_DIR}/logs/rsem/{{sample}}.log"
-            threads:
-                int(resource_value(config, "rsem", "threads", 8))
-            resources:
-                mem_mb=int(resource_value(config, "rsem", "mem_mb", 8192)),
-                runtime_min=int(resource_value(config, "rsem", "runtime_min", 180))
-            conda:
-                workflow_file("envs/rsem.yaml")
-            params:
-                reference_prefix=lambda wildcards: f"{RESULTS_DIR}/reference/rsem/{GENOME_SLUG}/{GENOME_SLUG}",
-                output_prefix=lambda wildcards: f"{RESULTS_DIR}/counts/rsem/{wildcards.sample}/{wildcards.sample}",
-                paired=lambda wildcards: "--paired-end" if sample_layout(SAMPLES, wildcards.sample) == "paired" else "",
-                strandedness=lambda wildcards: rsem_strandedness_arg(SAMPLES, wildcards.sample),
-                rendered=lambda wildcards: render_tool_params(config, "rsem", section="quant"),
-                extra=lambda wildcards: tool_extra(config, "rsem", section="quant")
-            shell:
-                """
-                mkdir -p $(dirname {params.output_prefix}) $(dirname {log})
-                rsem-calculate-expression --alignments {params.paired} {params.strandedness} -p {threads} \
-                    {params.rendered} {params.extra} {input.bam} \
-                    {params.reference_prefix} {params.output_prefix} > {log} 2>&1
-                """
+        _RSEM_OUTS["genes"] = f"{RESULTS_DIR}/counts/rsem/{{sample}}/{{sample}}.genes.results"
+    if rsem_transcript_bam_needed():
+        _RSEM_OUTS["transcript_bam"] = f"{RESULTS_DIR}/counts/rsem/{{sample}}/{{sample}}.transcript.bam"
+
+    rule rsem_quant:
+        input:
+            bam=QUANT_TX_BAM,
+            reference=f"{RESULTS_DIR}/reference/rsem/{GENOME_SLUG}/.snakeverse_rsem_reference.done"
+        output:
+            **_RSEM_OUTS
+        log:
+            f"{RESULTS_DIR}/logs/rsem/{{sample}}.log"
+        threads:
+            int(resource_value(config, "rsem", "threads", 8))
+        resources:
+            mem_mb=int(resource_value(config, "rsem", "mem_mb", 8192)),
+            runtime_min=int(resource_value(config, "rsem", "runtime_min", 180))
+        conda:
+            workflow_file("envs/rsem.yaml")
+        params:
+            reference_prefix=lambda wildcards: f"{RESULTS_DIR}/reference/rsem/{GENOME_SLUG}/{GENOME_SLUG}",
+            output_prefix=lambda wildcards: f"{RESULTS_DIR}/counts/rsem/{wildcards.sample}/{wildcards.sample}",
+            paired=lambda wildcards: "--paired-end" if processed_sample_layout(config, SAMPLES, wildcards.sample) == "paired" else "",
+            strandedness=lambda wildcards: rsem_strandedness_arg(SAMPLES, wildcards.sample),
+            rendered=lambda wildcards: render_tool_params(config, "rsem", section="quant"),
+            extra=lambda wildcards: tool_extra(config, "rsem", section="quant")
+        shell:
+            """
+            mkdir -p $(dirname {params.output_prefix}) $(dirname {log})
+            rsem-calculate-expression --alignments {params.paired} {params.strandedness} -p {threads} \
+                {params.rendered} {params.extra} {input.bam} \
+                {params.reference_prefix} {params.output_prefix} > {log} 2>&1
+            """

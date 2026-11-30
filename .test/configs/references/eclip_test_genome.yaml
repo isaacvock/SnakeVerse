@@ -9,5 +9,6 @@ reference:
     bowtie2:
     star: .test/results/eclip_reference/star_index
     bwa_mem2:
+    hisat3n:
   effective_genome_size: 200000
   macs3_genome_size: 200000

@@ -64,6 +64,7 @@ jobs:
             workflow/lib/samples.py \
             workflow/lib/clip.py \
             workflow/lib/mutprof.py \
+            workflow/lib/nrseq.py \
             workflow/lib/tracks.py \
             workflow/lib/validation.py \
             workflow/scripts/gtf_to_gene_saf.py \
@@ -71,7 +72,17 @@ jobs:
             workflow/scripts/stamp_fastq_barcodes.py \
             workflow/scripts/call_snps.py \
             workflow/scripts/count_mutations.py \
-            workflow/scripts/build_editing_tracks.py
+            workflow/scripts/build_editing_tracks.py \
+            workflow/scripts/extract_splice_sites.py \
+            workflow/scripts/mut_call.py \
+            workflow/scripts/build_mutation_tracks.py \
+            workflow/scripts/nrseq_qc.py \
+            workflow/scripts/merge_cu_tables.py \
+            workflow/scripts/flatten_annotation.py \
+            workflow/scripts/genome_tec_assignment.py \
+            workflow/scripts/transcript_assignment.py \
+            workflow/scripts/junction_assignment.py \
+            .test/scripts/generate_nrseq_bams.py
           PYTHONPATH=workflow/lib python - <<'PY'
           from params import tool_extra
           from samples import rsem_strandedness_arg
@@ -85,12 +96,13 @@ jobs:
           sample = [{"sample_id": "s1", "unit_id": "u1", "strandedness": "reverse"}]
           assert rsem_strandedness_arg(sample, "s1") == "--strandedness reverse"
           PY
-          pytest -q tests/test_eclip.py tests/test_mutational_profiling.py
+          pytest -q tests/test_eclip.py tests/test_mutational_profiling.py tests/test_nrseq.py
 
-      - name: Generate CLIP and mutational profiling fixtures
+      - name: Generate CLIP, mutational profiling, and NR-seq fixtures
         run: |
           python .test/scripts/generate_eclip_fastqs.py
           python .test/scripts/generate_mutprof_fastqs.py
+          python .test/scripts/generate_nrseq_bams.py
           bash .test/scripts/smoke_eclip_preprocessing.sh
 
       - name: Helper script checks
@@ -101,6 +113,7 @@ jobs:
           python config/bin/ngsflow.py list recipes --assay atacseq
           python config/bin/ngsflow.py list recipes --assay eclip
           python config/bin/ngsflow.py list recipes --assay mutational_profiling
+          python config/bin/ngsflow.py list recipes --assay nrseq
           python config/bin/ngsflow.py explain --configfile .test/configs/generic.yaml
           python config/bin/ngsflow.py explain alignment --configfile .test/configs/generic.yaml
           python config/bin/ngsflow.py explain trimming --configfile .test/configs/generic.yaml
@@ -119,6 +132,13 @@ jobs:
           python config/bin/ngsflow.py explain mutations --configfile .test/configs/mutprof_dual_controls.yaml
           python config/bin/ngsflow.py validate --configfile .test/configs/mutprof_dual_controls.yaml
           python config/bin/ngsflow.py validate --configfile .test/configs/mutprof_unstranded_nocontrols.yaml
+          python config/bin/ngsflow.py explain mutations --configfile .test/configs/nrseq_timelapse_star.yaml
+          python config/bin/ngsflow.py explain features --configfile .test/configs/nrseq_timelapse_star.yaml
+          python config/bin/ngsflow.py explain ezbakr --configfile .test/configs/nrseq_timelapse_star.yaml
+          python config/bin/ngsflow.py validate --configfile .test/configs/nrseq_timelapse_star.yaml
+          python config/bin/ngsflow.py validate --configfile .test/configs/nrseq_hisat3n.yaml
+          python config/bin/ngsflow.py validate --configfile .test/configs/nrseq_quantseq_3putr.yaml
+          python config/bin/ngsflow.py validate --configfile .test/configs/nrseq_from_bam.yaml
 
       - name: Recipe initialization smoke test
         run: |
@@ -177,6 +197,32 @@ jobs:
             --recipe dual_deaminase \
             --genome hg38 \
             --run-name smoke-dual
+          python config/bin/ngsflow.py init-run \
+            --assay nrseq \
+            --recipe timelapse_star \
+            --genome hg38 \
+            --run-name smoke-nrseq-star
+          python config/bin/ngsflow.py init-run \
+            --assay nrseq \
+            --recipe isoform_star_rsem \
+            --genome hg38 \
+            --run-name smoke-nrseq-rsem
+          python config/bin/ngsflow.py init-run \
+            --assay nrseq \
+            --recipe conversion_hisat3n \
+            --genome hg38 \
+            --run-name smoke-nrseq-h3n
+          python config/bin/ngsflow.py init-run \
+            --assay nrseq \
+            --recipe quantseq_3putr \
+            --genome hg38 \
+            --run-name smoke-nrseq-3utr
+          python config/bin/ngsflow.py init-run \
+            --assay nrseq \
+            --recipe from_bam \
+            --genome hg38 \
+            --run-name smoke-nrseq-bam
+          test -f config/tools/hisat3n.yaml
           test -f config/tools/umi_tools.yaml
 
       - name: Snakemake lint
@@ -190,6 +236,10 @@ jobs:
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/eclip_preextracted.yaml --lint
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/mutprof_dual_controls.yaml --lint
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/mutprof_unstranded_nocontrols.yaml --lint
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/nrseq_timelapse_star.yaml --lint
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/nrseq_hisat3n.yaml --lint
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/nrseq_quantseq_3putr.yaml --lint
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/nrseq_from_bam.yaml --lint
 
       - name: Snakemake dry-runs
         run: |
@@ -203,6 +253,10 @@ jobs:
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/eclip_preextracted.yaml --dry-run --cores 2 --printshellcmds
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/mutprof_dual_controls.yaml --dry-run --cores 2 --printshellcmds
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/mutprof_unstranded_nocontrols.yaml --dry-run --cores 2 --printshellcmds
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/nrseq_timelapse_star.yaml --dry-run --cores 2 --printshellcmds
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/nrseq_hisat3n.yaml --dry-run --cores 2 --printshellcmds
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/nrseq_quantseq_3putr.yaml --dry-run --cores 2 --printshellcmds
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/nrseq_from_bam.yaml --dry-run --cores 2 --printshellcmds
 
       - name: Full generic FASTQ-to-BAM run
         run: |

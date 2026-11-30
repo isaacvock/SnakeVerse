@@ -1,0 +1,15 @@
+tool: rsem
+version: "1"
+
+params:
+  prepare_reference:
+    quiet: false
+  quant:
+    estimate_rspd: false
+    calc_ci: false
+    seed:
+    no_bam_output: false
+
+extra:
+  prepare_reference: ""
+  quant: ""

@@ -19,12 +19,12 @@ properties:
     type: object
     required: [name, run_name]
   assay:
-    enum: [generic, rnaseq, atacseq, eclip, mutational_profiling]
+    enum: [generic, rnaseq, atacseq, eclip, mutational_profiling, nrseq]
   preprocessing:
     type: object
     properties:
       input_stage:
-        enum: [raw, demultiplexed, umi_extracted]
+        enum: [raw, demultiplexed, umi_extracted, aligned_bam]
   samples:
     type: string
   reference:

@@ -1,0 +1,9 @@
+sample_id	unit_id	fastq_1	fastq_2	condition	replicate	strandedness	library_type	sra_id	sra_layout
+WT_s4U_rep1	L001	fastq/WT_s4U_rep1_R1.fastq.gz	fastq/WT_s4U_rep1_R2.fastq.gz	WT	1	reverse	treated		
+WT_s4U_rep2	L001	fastq/WT_s4U_rep2_R1.fastq.gz	fastq/WT_s4U_rep2_R2.fastq.gz	WT	2	reverse	treated		
+WT_no4sU_ctl	L001	fastq/WT_no4sU_ctl_R1.fastq.gz	fastq/WT_no4sU_ctl_R2.fastq.gz	WT	1	reverse	negative_control		
+# strandedness: reverse, forward, or unstranded.
+# library_type: treated (+s4U/+s6G labeled) or negative_control (-label control).
+# All negative_control BAMs are pooled when anomaly_calling.mode is controls_only or auto.
+# If your experiment has no -label controls, omit negative_control rows (controls_only skips SNP masking; auto calls high-confidence SNPs on treated BAMs).
+# For single-end data, leave fastq_2 blank. For SRA downloads, set sra_id and sra_layout (single or paired) and leave fastq_1/fastq_2 blank.

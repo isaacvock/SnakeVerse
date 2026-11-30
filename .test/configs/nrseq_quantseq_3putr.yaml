@@ -1,0 +1,2 @@
+# CI pointer config for NR-seq QuantSeq 3'-UTR de novo PAS workflow.
+run_config: .test/configs/runs/nrseq_quantseq_3putr.yaml

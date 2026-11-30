@@ -114,3 +114,42 @@ assays:
         description: "Dual-deaminase RBP mutational profiling (MAPIT-seq / PIE-seq; simultaneous AG and CT edits)."
         run_template: recipes/mutprof_dual_deaminase.yaml
         sample_template: samples/mutational_profiling.tsv
+
+  nrseq:
+    description: "Nucleotide recoding RNA-seq workflows (TimeLapse-seq, SLAM-seq, TUC-seq, 3'-end QuantSeq SLAM) producing EZbakR Arrow/cB tables and mutation-stratified browser tracks."
+    toolbox:
+      - fastqc
+      - fastp
+      - cutadapt
+      - sra_tools
+      - umi_tools
+      - star
+      - hisat3n
+      - samtools
+      - bedtools
+      - featurecounts
+      - salmon
+      - rsem
+      - deeptools
+      - multiqc
+    recipes:
+      timelapse_star:
+        description: "Standard gene/exon NR-seq (TimeLapse-seq / SLAM-seq / TUC-seq) with STAR alignment, EZbakR Arrow+cB tables, and overlaid BigWig+IGV session tracks."
+        run_template: recipes/nrseq_timelapse_star.yaml
+        sample_template: samples/nrseq.tsv
+      isoform_star_rsem:
+        description: "Isoform- and splicing-resolved NR-seq with STAR + RSEM, TECs, exonic bins, splice junctions, and EZbakR tables."
+        run_template: recipes/nrseq_isoform_star_rsem.yaml
+        sample_template: samples/nrseq.tsv
+      conversion_hisat3n:
+        description: "Conversion-aware NR-seq alignment with HISAT-3N (high-labeling s4U/s6G regimes), genome-BAM TECs, and EZbakR tables."
+        run_template: recipes/nrseq_conversion_hisat3n.yaml
+        sample_template: samples/nrseq.tsv
+      quantseq_3putr:
+        description: "3'-end NR-seq (QuantSeq 3' mRNA SLAM-seq) with annotated or de novo PAS 3'-UTR feature assignment and EZbakR tables."
+        run_template: recipes/nrseq_quantseq_3putr.yaml
+        sample_template: samples/nrseq.tsv
+      from_bam:
+        description: "BAM-to-EZbakR mode starting from pre-aligned BAM files (preprocessing.input_stage: aligned_bam)."
+        run_template: recipes/nrseq_from_bam.yaml
+        sample_template: samples/nrseq_from_bam.tsv

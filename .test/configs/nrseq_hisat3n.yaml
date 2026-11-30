@@ -1,0 +1,2 @@
+# CI pointer config for NR-seq HISAT-3N conversion-aware workflow.
+run_config: .test/configs/runs/nrseq_hisat3n.yaml

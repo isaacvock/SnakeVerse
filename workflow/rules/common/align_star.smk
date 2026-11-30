@@ -26,7 +26,11 @@ if needs_transcriptome_bam():
             genome_dir=lambda wildcards: aligner_index_prefix(config, RESULTS_DIR, "star"),
             reads=lambda wildcards, input: star_reads_arg(input.r1, input.r2),
             prefix=lambda wildcards: f"{RESULTS_DIR}/star/{wildcards.sample}/",
-            star_args=lambda wildcards: render_star_alignment(config, True),
+            star_args=lambda wildcards, input: render_star_alignment(
+                config,
+                True,
+                compressed_inputs=all(str(p).endswith(".gz") for p in input.r1),
+            ),
             extra=lambda wildcards: module_tool_extra(config, "alignment", "star", section="align")
         shell:
             """
@@ -63,7 +67,11 @@ else:
             genome_dir=lambda wildcards: aligner_index_prefix(config, RESULTS_DIR, "star"),
             reads=lambda wildcards, input: star_reads_arg(input.r1, input.r2),
             prefix=lambda wildcards: f"{RESULTS_DIR}/star/{wildcards.sample}/",
-            star_args=lambda wildcards: render_star_alignment(config, False),
+            star_args=lambda wildcards, input: render_star_alignment(
+                config,
+                False,
+                compressed_inputs=all(str(p).endswith(".gz") for p in input.r1),
+            ),
             extra=lambda wildcards: module_tool_extra(config, "alignment", "star", section="align")
         shell:
             """

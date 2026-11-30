@@ -9,7 +9,12 @@ from params import resource_value
 from samples import sample_strandedness
 
 
-if module_enabled("anomaly_calling") or module_enabled("editing_tracks"):
+_ANOMALY_SAMPLES = (
+    anomaly_bam_samples(config, SAMPLES) if module_enabled("anomaly_calling") else []
+)
+
+
+if bool(_ANOMALY_SAMPLES) or module_enabled("editing_tracks"):
     rule index_reference_fasta:
         input:
             fasta=lambda wildcards: config["reference"]["fasta"]
@@ -34,47 +39,76 @@ if module_enabled("anomaly_calling") or module_enabled("editing_tracks"):
 
 
 if module_enabled("anomaly_calling"):
-    rule call_anomalies:
-        input:
-            bams=lambda wildcards: [
-                final_bam_path(sample) for sample in anomaly_bam_samples(config, SAMPLES)
-            ],
-            bais=lambda wildcards: [
-                final_bai_path(sample) for sample in anomaly_bam_samples(config, SAMPLES)
-            ],
-            fasta=f"{RESULTS_DIR}/reference/fasta/{GENOME_SLUG}.fa",
-            fai=f"{RESULTS_DIR}/reference/fasta/{GENOME_SLUG}.fa.fai"
-        output:
-            snps=f"{RESULTS_DIR}/mutations/anomalies/snps.txt",
-            tsv=f"{RESULTS_DIR}/mutations/anomalies/anomalies.tsv"
-        log:
-            f"{RESULTS_DIR}/logs/mutational_profiling/call_anomalies.log"
-        threads:
-            int(resource_value(config, "anomaly_calling", "threads", 4))
-        resources:
-            mem_mb=int(resource_value(config, "anomaly_calling", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "anomaly_calling", "runtime_min", 180))
-        conda:
-            workflow_file("envs/mutational_profiling.yaml")
-        params:
-            rendered=lambda wildcards: render_anomaly_calling_args(config, SAMPLES),
-            script=lambda wildcards: workflow_file("scripts/call_snps.py")
-        shell:
-            """
-            set -euo pipefail
-            mkdir -p $(dirname {output.snps:q}) $(dirname {log:q})
-            python {params.script:q} \
-                -f {input.fasta:q} \
-                --fai {input.fai:q} \
-                -o {output.snps:q} \
-                --output-tsv {output.tsv:q} \
-                -t {threads} \
-                {params.rendered} \
-                -b {input.bams:q} > {log:q} 2>&1
-            """
+    if _ANOMALY_SAMPLES:
+        rule call_anomalies:
+            input:
+                bams=lambda wildcards: [
+                    final_bam_path(sample) for sample in _ANOMALY_SAMPLES
+                ],
+                bais=lambda wildcards: [
+                    final_bai_path(sample) for sample in _ANOMALY_SAMPLES
+                ],
+                fasta=f"{RESULTS_DIR}/reference/fasta/{GENOME_SLUG}.fa",
+                fai=f"{RESULTS_DIR}/reference/fasta/{GENOME_SLUG}.fa.fai"
+            output:
+                snps=f"{RESULTS_DIR}/mutations/anomalies/snps.txt",
+                tsv=f"{RESULTS_DIR}/mutations/anomalies/anomalies.tsv"
+            log:
+                f"{RESULTS_DIR}/logs/mutational_profiling/call_anomalies.log"
+            threads:
+                int(resource_value(config, "anomaly_calling", "threads", 4))
+            resources:
+                mem_mb=int(resource_value(config, "anomaly_calling", "mem_mb", 8192)),
+                runtime_min=int(resource_value(config, "anomaly_calling", "runtime_min", 180))
+            conda:
+                workflow_file("envs/mutational_profiling.yaml")
+            params:
+                rendered=lambda wildcards: render_anomaly_calling_args(config, SAMPLES),
+                script=lambda wildcards: workflow_file("scripts/call_snps.py")
+            shell:
+                """
+                set -euo pipefail
+                mkdir -p $(dirname {output.snps:q}) $(dirname {log:q})
+                python {params.script:q} \
+                    -f {input.fasta:q} \
+                    --fai {input.fai:q} \
+                    -o {output.snps:q} \
+                    --output-tsv {output.tsv:q} \
+                    -t {threads} \
+                    {params.rendered} \
+                    -b {input.bams:q} > {log:q} 2>&1
+                """
+    else:
+        rule call_anomalies:
+            output:
+                snps=f"{RESULTS_DIR}/mutations/anomalies/snps.txt",
+                tsv=f"{RESULTS_DIR}/mutations/anomalies/anomalies.tsv"
+            log:
+                f"{RESULTS_DIR}/logs/mutational_profiling/call_anomalies.log"
+            threads: 1
+            resources:
+                mem_mb=int(resource_value(config, "anomaly_calling", "mem_mb", 2048)),
+                runtime_min=int(resource_value(config, "anomaly_calling", "runtime_min", 30))
+            conda:
+                workflow_file("envs/mutational_profiling.yaml")
+            params:
+                script=lambda wildcards: workflow_file("scripts/call_snps.py")
+            shell:
+                """
+                set -euo pipefail
+                mkdir -p $(dirname {output.snps:q}) $(dirname {log:q})
+                python {params.script:q} \
+                    -o {output.snps:q} \
+                    --output-tsv {output.tsv:q} > {log:q} 2>&1
+                """
 
 
-if module_enabled("mutation_counts"):
+if (
+    module_enabled("mutation_counts")
+    or module_enabled("read_mutation_counts")
+    or module_enabled("feature_assignment")
+    or module_enabled("mutation_tracks")
+):
     rule sort_bam_by_qname_for_mutations:
         input:
             bam=lambda wildcards: final_bam_path(wildcards.sample),
@@ -97,6 +131,8 @@ if module_enabled("mutation_counts"):
             samtools sort -@ {threads} -n -o {output.bam:q} {input.bam:q} > {log:q} 2>&1
             """
 
+
+if module_enabled("mutation_counts"):
     rule count_mutations:
         input:
             bam=f"{RESULTS_DIR}/mutations/tmp/{{sample}}.qname.bam",

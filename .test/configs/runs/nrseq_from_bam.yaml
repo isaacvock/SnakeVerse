@@ -1,0 +1,86 @@
+schema_version: 2
+created_from: {recipe: from_bam, version: 1}
+project: {name: snakeverse_ci, run_name: nrseq_from_bam}
+assay: nrseq
+samples: .test/configs/samples/nrseq_from_bam.tsv
+reference: .test/configs/references/test_genome.yaml
+results_dir: .test/results/nrseq_from_bam
+preprocessing: {input_stage: aligned_bam}
+
+modules:
+  fastq_qc: {enabled: false}
+  trimming: {enabled: false}
+  alignment: {enabled: false}
+  mark_duplicates: {enabled: false}
+  bam_filter:
+    enabled: true
+    min_mapq: 1
+    excluded_flags: 3852
+    keep_duplicates: false
+    exclude_contigs: []
+  umi_deduplication: {enabled: false}
+  bam_qc: {enabled: true}
+  coverage: {enabled: false, strand_mode: sample}
+  anomaly_calling:
+    enabled: true
+    mode: controls_only
+    min_base_quality: 30
+    min_depth: 5
+    min_alt: 3
+    min_freq: 0.25
+    target_min_freq: 0.90
+    err_rate: 0.002
+    p_cutoff: 0.0001
+  feature_assignment:
+    enabled: true
+    features:
+      genes: true
+      exons: true
+      tec: true
+      exonic_bins: false
+      junctions: true
+      three_prime_utr: false
+      transcripts: false
+    tec: {mode: genome, end_overhang: 2}
+    junctions: {filter_by_sj_out: false}
+  read_mutation_counts:
+    enabled: true
+    mut_types: [TC]
+    min_base_quality: 30
+    min_end_distance: 0
+    indel_flank: 3
+    overlap_resolution: quality_first
+  ezbakr_tables:
+    enabled: true
+    formats: {arrow: true, cB: true, cUP: false}
+    max_duckdb_memory: 2GB
+  site_mutation_counts:
+    enabled: true
+    min_coverage: 2
+    max_coverage: 100000
+  mutation_tracks:
+    enabled: true
+    format: bigwig
+    emit_igv_session: true
+    normalize: false
+    use_exons_only: true
+    spikein_prefix: ""
+  multiqc: {enabled: true}
+
+resources:
+  samtools_sort: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  samtools_filter: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  samtools_qc: {threads: 1, mem_mb: 512, runtime_min: 15}
+  samtools_faidx: {threads: 1, mem_mb: 512, runtime_min: 15}
+  samtools_qname_sort: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  anomaly_calling: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  featurecounts: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  nrseq_tec: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  nrseq_junctions: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  read_mutation_counts: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  nrseq_merge: {threads: 2, mem_mb: 2048, runtime_min: 30}
+  nrseq_concat: {threads: 2, mem_mb: 1024, runtime_min: 15}
+  nrseq_normalize: {threads: 1, mem_mb: 1024, runtime_min: 15}
+  mutation_tracks: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  nrseq_qc: {threads: 2, mem_mb: 1024, runtime_min: 15}
+  multiqc: {threads: 1, mem_mb: 512, runtime_min: 15}

@@ -1,0 +1,2 @@
+# CI pointer config for NR-seq STAR + RSEM + multi-feature workflow.
+run_config: .test/configs/runs/nrseq_timelapse_star.yaml

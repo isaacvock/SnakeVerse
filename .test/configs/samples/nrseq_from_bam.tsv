@@ -1,0 +1,4 @@
+sample_id	unit_id	bam	layout	condition	replicate	strandedness	library_type
+WT_1	L001	.test/generated/nrseq/WT_1.bam	paired	WT	1	reverse	treated
+WT_2	L001	.test/generated/nrseq/WT_2.bam	paired	WT	2	reverse	treated
+WT_ctl	L001	.test/generated/nrseq/WT_ctl.bam	paired	WT	1	reverse	negative_control

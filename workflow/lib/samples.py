@@ -41,18 +41,38 @@ MUTATIONAL_PROFILING_REQUIRED_COLUMNS = [
     "strandedness",
     "library_type",
 ]
+NRSEQ_REQUIRED_COLUMNS = [
+    "sample_id",
+    "unit_id",
+    "fastq_1",
+    "condition",
+    "replicate",
+    "strandedness",
+    "library_type",
+]
 
 
-def required_columns_for_assay(assay: str) -> list[str]:
+def required_columns_for_assay(assay: str, stage: str = "raw") -> list[str]:
     if assay == "rnaseq":
-        return RNASEQ_REQUIRED_COLUMNS
-    if assay == "atacseq":
-        return ATACSEQ_REQUIRED_COLUMNS
-    if assay == "eclip":
-        return ECLIP_REQUIRED_COLUMNS
-    if assay == "mutational_profiling":
-        return MUTATIONAL_PROFILING_REQUIRED_COLUMNS
-    return GENERIC_REQUIRED_COLUMNS
+        base = list(RNASEQ_REQUIRED_COLUMNS)
+    elif assay == "atacseq":
+        base = list(ATACSEQ_REQUIRED_COLUMNS)
+    elif assay == "eclip":
+        base = list(ECLIP_REQUIRED_COLUMNS)
+    elif assay == "mutational_profiling":
+        base = list(MUTATIONAL_PROFILING_REQUIRED_COLUMNS)
+    elif assay == "nrseq":
+        base = list(NRSEQ_REQUIRED_COLUMNS)
+    else:
+        base = list(GENERIC_REQUIRED_COLUMNS)
+
+    if stage == "aligned_bam":
+        return [
+            col
+            for col in base
+            if col != "fastq_1"
+        ] + ["bam", "layout"]
+    return base
 
 
 def project_path(path: str | Path, project_root: str | Path | None = None) -> Path:
@@ -64,7 +84,10 @@ def project_path(path: str | Path, project_root: str | Path | None = None) -> Pa
 
 
 def load_samples(
-    path: str | Path, assay: str, project_root: str | Path | None = None
+    path: str | Path,
+    assay: str,
+    project_root: str | Path | None = None,
+    stage: str = "raw",
 ) -> list[dict[str, str]]:
     sample_path = project_path(path, project_root)
     if not sample_path.exists():
@@ -74,8 +97,15 @@ def load_samples(
         text = "".join(line for line in handle if not line.lstrip().startswith("#"))
         reader = csv.DictReader(io.StringIO(text), delimiter="\t")
         fieldnames = reader.fieldnames or []
+        effective_stage = (
+            "aligned_bam"
+            if (stage == "aligned_bam" or ("bam" in fieldnames and "fastq_1" not in fieldnames))
+            else stage
+        )
         missing = [
-            col for col in required_columns_for_assay(assay) if col not in fieldnames
+            col
+            for col in required_columns_for_assay(assay, effective_stage)
+            if col not in fieldnames
         ]
         if missing:
             raise ValueError(
@@ -88,7 +118,10 @@ def load_samples(
             if any((value or "").strip() for value in row.values())
         ]
         for row in rows:
+            row.setdefault("fastq_1", "")
             row.setdefault("fastq_2", "")
+            row.setdefault("bam", "")
+            row.setdefault("layout", "")
             row.setdefault("sra_id", "")
             row.setdefault("sra_layout", "")
             row.setdefault("pool_id", "")
@@ -97,7 +130,7 @@ def load_samples(
             row.setdefault("library_type", "")
             row.setdefault("target", "")
             if (
-                assay == "mutational_profiling"
+                assay in {"mutational_profiling", "nrseq"}
                 and row["library_type"].lower() == "negative control"
             ):
                 row["library_type"] = "negative_control"
@@ -140,7 +173,17 @@ def sample_by_unit(samples: list[dict[str, str]], unit: str) -> dict[str, str]:
 
 
 def has_sra_samples(samples: list[dict[str, str]]) -> bool:
-    return any(row.get("sra_id") and not row.get("fastq_1") for row in samples)
+    return any(
+        row.get("sra_id") and not row.get("fastq_1") and not row.get("bam")
+        for row in samples
+    )
+
+
+def sample_bam_inputs(samples: list[dict[str, str]], sample: str) -> list[str]:
+    bams = [row.get("bam", "") for row in units_by_sample(samples)[sample] if row.get("bam")]
+    if not bams:
+        raise ValueError(f"Sample {sample} has no 'bam' path configured")
+    return bams
 
 
 def sra_fastq_path(row: dict[str, str], results_dir: str, read: str) -> str:
@@ -149,6 +192,8 @@ def sra_fastq_path(row: dict[str, str], results_dir: str, read: str) -> str:
 
 
 def row_is_paired(row: dict[str, str]) -> bool:
+    if row.get("bam") and not row.get("fastq_1"):
+        return row.get("layout", "").strip().lower() == "paired"
     return bool(row.get("fastq_2")) or row.get("sra_layout") == "paired"
 
 

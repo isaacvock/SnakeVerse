@@ -15,6 +15,7 @@ import datetime
 import math
 import multiprocessing as mp
 import os
+import random
 import shlex
 import subprocess
 import sys
@@ -415,6 +416,53 @@ def write_empty_outputs(output_txt: str, output_tsv: str) -> None:
             wr.writerow(TSV_HEADER)
 
 
+def select_candidate_bams(
+    bam_paths: list[str],
+    max_samples: int,
+    strategy: str,
+    seed: int,
+) -> list[str]:
+    """Optionally subsample candidate BAMs via `.bai` mapped depth or seeded RNG."""
+    if max_samples < 1 or len(bam_paths) <= max_samples:
+        return bam_paths
+
+    norm_strategy = strategy.strip().lower()
+    if norm_strategy == "random":
+        rng = random.Random(seed)
+        chosen_indices = set(rng.sample(range(len(bam_paths)), max_samples))
+        selected = [p for i, p in enumerate(bam_paths) if i in chosen_indices]
+        print(
+            f"Randomly subsampled {len(selected)}/{len(bam_paths)} BAM(s) (seed={seed}).",
+            flush=True,
+        )
+        return selected
+
+    if norm_strategy != "depth":
+        raise ValueError(
+            f"Unsupported --sample-strategy '{strategy}'; expected 'depth' or 'random'."
+        )
+
+    ranked: list[tuple[int, str, str]] = []
+    for path in bam_paths:
+        label = os.path.splitext(os.path.basename(path))[0]
+        mapped = 0
+        with pysam.AlignmentFile(path, "rb") as sf:
+            try:
+                mapped = sum(st.mapped for st in sf.get_index_statistics())
+            except (ValueError, OSError):
+                mapped = sum(1 for rec in sf.fetch(until_eof=True) if not rec.is_unmapped)
+        ranked.append((mapped, label, path))
+
+    ranked.sort(key=lambda item: (-item[0], item[1]))
+    chosen = ranked[:max_samples]
+    summary = ", ".join(f"{lbl} ({cnt})" for cnt, lbl, _ in chosen)
+    print(
+        f"Selected top {len(chosen)}/{len(bam_paths)} BAM(s) by .bai mapped depth: {summary}",
+        flush=True,
+    )
+    return [path for _, _, path in chosen]
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description="Call mutational anomalies / SNPs from BAM pileups using exact binomial and frequency filters"
@@ -513,6 +561,25 @@ def parse_args() -> argparse.Namespace:
         type=str,
         help="Optional extra flags passed to samtools mpileup",
     )
+    parser.add_argument(
+        "--max-samples",
+        type=int,
+        default=-1,
+        help="Optional cap on candidate BAMs inspected (-1 = all; integer >= 1 = cap)",
+    )
+    parser.add_argument(
+        "--sample-strategy",
+        type=str,
+        default="depth",
+        choices=["depth", "random"],
+        help="Selection strategy when --max-samples caps BAMs ('depth' or 'random')",
+    )
+    parser.add_argument(
+        "--random-seed",
+        type=int,
+        default=42,
+        help="RNG seed used when --sample-strategy == 'random'",
+    )
     return parser.parse_args()
 
 
@@ -526,6 +593,13 @@ def main() -> None:
         write_empty_outputs(args.output_txt, args.output_tsv)
         print("No input BAMs provided for anomaly/SNP calling; wrote empty outputs.", flush=True)
         return
+
+    bam_paths = select_candidate_bams(
+        bam_paths,
+        int(args.max_samples),
+        str(args.sample_strategy),
+        int(args.random_seed),
+    )
 
     if not args.fasta:
         raise ValueError("--fasta is required when one or more --bam files are provided.")

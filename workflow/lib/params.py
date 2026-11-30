@@ -15,6 +15,7 @@ MULTI_STAGE_TOOL_SECTIONS: dict[str, set[str]] = {
     "bowtie2": {"index", "align"},
     "bwa_mem2": {"index", "align"},
     "cutadapt": {"demultiplex", "trim"},
+    "hisat3n": {"index", "align"},
     "rsem": {"prepare_reference", "quant"},
     "samtools": {"sort", "filter"},
     "sra_tools": {"fasterq_dump"},
@@ -171,7 +172,11 @@ def render_star(params: Mapping[str, Any]) -> str:
     return " ".join(parts)
 
 
-def render_star_alignment(config: Mapping[str, Any], transcriptome_bam: bool) -> str:
+def render_star_alignment(
+    config: Mapping[str, Any],
+    transcriptome_bam: bool,
+    compressed_inputs: bool = True,
+) -> str:
     """Render STAR align settings while honoring the run-owned BAM output switch."""
     profile_params = config.get("tools", {}).get("star", {}).get("params", {}) or {}
     if isinstance(profile_params.get("align"), Mapping):
@@ -188,12 +193,73 @@ def render_star_alignment(config: Mapping[str, Any], transcriptome_bam: bool) ->
     if isinstance(module_params.get("align"), Mapping):
         module_params = module_params.get("align", {}) or {}
     params.update(module_params)
+    if not compressed_inputs:
+        params.pop("readFilesCommand", None)
+    if (
+        config.get("assay") == "nrseq"
+        and bool(((config.get("modules") or {}).get("feature_assignment") or {}).get("enabled", False))
+        and bool(
+            (
+                ((config.get("modules") or {}).get("feature_assignment") or {}).get(
+                    "features"
+                )
+                or {}
+            ).get("junctions", False)
+        )
+    ):
+        existing_attrs = str(params.get("outSAMattributes", "NH HI AS NM MD")).split()
+        for req_tag in ("jI", "jM"):
+            if req_tag not in existing_attrs:
+                existing_attrs.append(req_tag)
+        params["outSAMattributes"] = " ".join(existing_attrs)
     if not transcriptome_bam and "quantMode" in params:
         modes = str(params["quantMode"]).split()
         params["quantMode"] = " ".join(
             mode for mode in modes if mode != "TranscriptomeSAM"
         )
     return render_star(params)
+
+
+def render_hisat3n(params: Mapping[str, Any]) -> str:
+    parts: list[str] = []
+    for key, value in params.items():
+        if key == "directional_mapping":
+            continue
+        _append_flag(parts, f"--{_dash(key)}", value)
+    return " ".join(parts)
+
+
+def render_hisat3n_alignment(
+    config: Mapping[str, Any], strandedness: str, paired: bool
+) -> str:
+    profile_params = config.get("tools", {}).get("hisat3n", {}).get("params", {}) or {}
+    params = (
+        dict(profile_params.get("align", {}) or {})
+        if isinstance(profile_params.get("align"), Mapping)
+        else {}
+    )
+    mod_params = (config.get("modules", {}) or {}).get("alignment", {}).get(
+        "params", {}
+    ) or {}
+    if isinstance(mod_params.get("align"), Mapping):
+        mod_params = mod_params.get("align", {}) or {}
+    params.update(mod_params)
+
+    directional = bool(params.pop("directional_mapping", True))
+    parts: list[str] = []
+    if strandedness == "reverse":
+        parts.extend(["--rna-strandness", "RF" if paired else "R"])
+        if directional:
+            parts.append("--directional-mapping-reverse")
+    elif strandedness == "forward":
+        parts.extend(["--rna-strandness", "FR" if paired else "F"])
+        if directional:
+            parts.append("--directional-mapping")
+
+    rendered = render_hisat3n(params)
+    if rendered:
+        parts.append(rendered)
+    return " ".join(parts)
 
 
 def render_samtools_view(params: Mapping[str, Any]) -> str:
@@ -408,6 +474,7 @@ RENDERERS = {
     "fastp": render_fastp,
     "bowtie2": render_bowtie2,
     "bwa_mem2": render_bwa_mem2,
+    "hisat3n": render_hisat3n,
     "star": render_star,
     "featurecounts": render_featurecounts,
     "salmon": render_salmon,

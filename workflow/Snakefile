@@ -10,8 +10,6 @@ container: "docker://docker.io/isaacvock/snakeverse-base:0.1.0"
 # STEP 1: WORK REALLY HARD TO BE ABLE TO LOAD THE FUNCTIONS IN `workflow/lib` no matter how the pipeline is run
 ###############################################################################################################
 
-# Gotta figure out where the workflow is, or where it's cached version is
-# if we are working with a remote deployment.
 if hasattr(workflow, "source_path"):
     WORKFLOW_DIR = Path(workflow.source_path("Snakefile")).resolve().parent
     workflow_file = lambda path: str(Path(workflow.source_path(path)).resolve())
@@ -20,29 +18,21 @@ else:
     workflow_file = lambda path: str((WORKFLOW_DIR / path).resolve())
 
 
-# Figure out where are the scripts are that provide functions used
-# by this workflow
 WORKFLOW_LIB_DIR = Path(workflow_file("lib/config.py")).parent
-
-# Can't totally remember why I had to do this, but
-# idea is that by moving this path to the top of the searched
-# paths, you can oft avoid importing the incorrect module
-# from a similarly named script/path
 sys.path.insert(0, str(WORKFLOW_LIB_DIR))
 
-# Everything that can be loaded as a module
 WORKFLOW_LIB_MODULES = [
     ("snakeverse_config", "lib/config.py"),
     ("samples", "lib/samples.py"),
     ("clip", "lib/clip.py"),
     ("mutprof", "lib/mutprof.py"),
+    ("nrseq", "lib/nrseq.py"),
     ("refs", "lib/refs.py"),
     ("params", "lib/params.py"),
     ("tracks", "lib/tracks.py"),
     ("validation", "lib/validation.py"),
 ]
 
-# Never had to work so hard to just load a module, but here we are
 for module_name, module_path in WORKFLOW_LIB_MODULES:
     source_path = workflow_file(module_path)
     spec = importlib.util.spec_from_file_location(module_name, source_path)
@@ -56,25 +46,30 @@ snakeverse_config = sys.modules["snakeverse_config"]
 get_results_dir = snakeverse_config.get_results_dir
 resolve_config_from_mapping = snakeverse_config.resolve_config_from_mapping
 
+from nrseq import (
+    nrseq_needs_rsem_transcript_bam,
+    nrseq_needs_star_transcriptome_bam,
+)
 from samples import (
     alignment_fastq_1,
     alignment_fastq_2,
     bam_qc_targets,
     barcode_stamping_active,
     bigwig_targets,
-    filtered_bam_targets,
+    demultiplexing_active,
     fastqc_targets,
-    input_fastqc_targets,
+    filtered_bam_targets,
     has_sra_samples,
+    input_fastqc_targets,
+    input_stage,
     load_samples,
     markdup_bam_targets,
     raw_bam_targets,
+    sample_by_unit,
     sample_ids,
     transcriptome_bam_targets,
     trimmed_fastq_targets,
-    demultiplexing_active,
     umi_extraction_active,
-    sample_by_unit,
 )
 from refs import genome_slug
 from validation import validate_resolved_config
@@ -85,7 +80,9 @@ config.update(RESOLVED_CONFIG)
 
 RESULTS_DIR = get_results_dir(config)
 PROJECT_ROOT = config["_ngsflow"]["project_root"]
-SAMPLES = load_samples(config["samples"], config["assay"], PROJECT_ROOT)
+SAMPLES = load_samples(
+    config["samples"], config["assay"], PROJECT_ROOT, input_stage(config)
+)
 SAMPLE_IDS = sample_ids(SAMPLES)
 GENOME_SLUG = genome_slug(config)
 
@@ -115,9 +112,13 @@ salmon_result_enabled = lambda name: salmon_quant_enabled() and bool(
 rsem_result_enabled = lambda name: rsem_quant_enabled() and bool(
     module_settings("rsem_quantification").get(name, True)
 )
-needs_transcriptome_bam = lambda: bool(
-    module_settings("alignment").get("transcriptome_bam", False)
-) or salmon_quant_enabled() or rsem_quant_enabled()
+rsem_transcript_bam_needed = lambda: nrseq_needs_rsem_transcript_bam(config)
+needs_transcriptome_bam = lambda: (
+    bool(module_settings("alignment").get("transcriptome_bam", False))
+    or salmon_quant_enabled()
+    or rsem_quant_enabled()
+    or nrseq_needs_star_transcriptome_bam(config)
+)
 
 raw_bam_path = lambda sample: f"{RESULTS_DIR}/bam/raw/{sample}.bam"
 raw_bai_path = lambda sample: f"{RESULTS_DIR}/bam/raw/{sample}.bam.bai"
@@ -167,33 +168,39 @@ rule all:
         lambda wildcards: ASSAY_TARGETS
 
 
-if has_sra_samples(SAMPLES):
-    include: workflow_file("rules/common/sra_download.smk")
-
-include: workflow_file("rules/common/fastq_qc.smk")
-
-if (
-    demultiplexing_active(config)
-    or barcode_stamping_active(config, SAMPLES)
-    or umi_extraction_active(config)
-):
-    include: workflow_file("rules/common/fastq_preprocessing.smk")
-
-if module_enabled("trimming"):
-    include: workflow_file("rules/common/trimming.smk")
-
-ALIGNER = module_tool("alignment")
-if ALIGNER == "bowtie2":
-    include: workflow_file("rules/common/index_bowtie2.smk")
-    include: workflow_file("rules/common/align_bowtie2.smk")
-elif ALIGNER == "star":
-    include: workflow_file("rules/common/index_star.smk")
-    include: workflow_file("rules/common/align_star.smk")
-elif ALIGNER == "bwa_mem2":
-    include: workflow_file("rules/common/index_bwa_mem2.smk")
-    include: workflow_file("rules/common/align_bwa_mem2.smk")
+if input_stage(config) == "aligned_bam":
+    include: workflow_file("rules/common/import_aligned_bam.smk")
 else:
-    raise ValueError(f"Unsupported or missing alignment.tool: {ALIGNER}")
+    if has_sra_samples(SAMPLES):
+        include: workflow_file("rules/common/sra_download.smk")
+
+    include: workflow_file("rules/common/fastq_qc.smk")
+
+    if (
+        demultiplexing_active(config)
+        or barcode_stamping_active(config, SAMPLES)
+        or umi_extraction_active(config)
+    ):
+        include: workflow_file("rules/common/fastq_preprocessing.smk")
+
+    if module_enabled("trimming"):
+        include: workflow_file("rules/common/trimming.smk")
+
+    ALIGNER = module_tool("alignment")
+    if ALIGNER == "bowtie2":
+        include: workflow_file("rules/common/index_bowtie2.smk")
+        include: workflow_file("rules/common/align_bowtie2.smk")
+    elif ALIGNER == "star":
+        include: workflow_file("rules/common/index_star.smk")
+        include: workflow_file("rules/common/align_star.smk")
+    elif ALIGNER == "bwa_mem2":
+        include: workflow_file("rules/common/index_bwa_mem2.smk")
+        include: workflow_file("rules/common/align_bwa_mem2.smk")
+    elif ALIGNER == "hisat3n":
+        include: workflow_file("rules/common/index_hisat3n.smk")
+        include: workflow_file("rules/common/align_hisat3n.smk")
+    else:
+        raise ValueError(f"Unsupported or missing alignment.tool: {ALIGNER}")
 
 include: workflow_file("rules/common/bam_filter.smk")
 include: workflow_file("rules/common/mark_duplicates.smk")
@@ -215,5 +222,7 @@ elif config["assay"] == "eclip":
     include: workflow_file("rules/assays/eclip.smk")
 elif config["assay"] == "mutational_profiling":
     include: workflow_file("rules/assays/mutational_profiling.smk")
+elif config["assay"] == "nrseq":
+    include: workflow_file("rules/assays/nrseq.smk")
 else:
     raise ValueError(f"Unsupported assay: {config['assay']}")

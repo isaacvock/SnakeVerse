@@ -12,8 +12,32 @@ from mutprof import (
     normalize_mutprof_library_type,
     parse_configured_mut_types,
 )
+from nrseq import (
+    VALID_3UTR_MODES,
+    VALID_NRSEQ_FEATURES,
+    VALID_OVERLAP_MODES,
+    VALID_TRACK_FORMATS,
+    ezbakr_formats,
+    normalization_mode_source,
+    nrseq_feature_enabled,
+    nrseq_features_dict,
+    nrseq_needs_fc_exons,
+    nrseq_needs_fc_genes,
+    nrseq_needs_rsem_transcript_bam,
+    nrseq_needs_star_transcriptome_bam,
+    resolve_nrseq_tec_mode,
+    three_prime_utr_mode,
+    three_prime_utr_settings,
+    track_format_setting,
+)
 from params import MULTI_STAGE_TOOL_SECTIONS
-from refs import INDEX_KEYS, genome_fasta, index_requires_build, path_exists
+from refs import (
+    INDEX_KEYS,
+    genome_fasta,
+    hisat3n_base_change,
+    index_requires_build,
+    path_exists,
+)
 from samples import (
     featurecounts_paired_end,
     featurecounts_strand,
@@ -26,6 +50,7 @@ from samples import (
     sample_ids,
     sample_layout,
     sample_metadata,
+    sample_strandedness,
     unit_key,
     units_by_sample,
 )
@@ -67,23 +92,30 @@ def _project_path(config: dict[str, Any], value: str) -> Path:
 
 def _required_tools(config: dict[str, Any], samples: list[dict[str, str]]) -> list[str]:
     tools: list[str] = []
-    if _enabled(config, "fastq_qc"):
-        tools.append("fastqc")
-    if has_sra_samples(samples):
-        tools.append("sra_tools")
-    if _enabled(config, "trimming"):
-        tools.append(str(_module(config, "trimming").get("tool") or ""))
-    if (
-        _enabled(config, "inline_barcode_demultiplexing")
-        and input_stage(config) == "raw"
-    ) or any(row.get("inline_barcodes") for row in samples):
-        tools.append("cutadapt")
-    if _enabled(config, "umi_extraction") and input_stage(config) != "umi_extracted":
-        tools.append("umi_tools")
+    stage = input_stage(config)
+
+    if stage == "aligned_bam":
+        tools.append("samtools")
+    else:
+        if _enabled(config, "fastq_qc"):
+            tools.append("fastqc")
+        if has_sra_samples(samples):
+            tools.append("sra_tools")
+        if _enabled(config, "trimming"):
+            tools.append(str(_module(config, "trimming").get("tool") or ""))
+        if (
+            _enabled(config, "inline_barcode_demultiplexing") and stage == "raw"
+        ) or any(row.get("inline_barcodes") for row in samples):
+            tools.append("cutadapt")
+        if _enabled(config, "umi_extraction") and stage != "umi_extracted":
+            tools.append("umi_tools")
+        if _enabled(config, "alignment"):
+            tools.extend(
+                [str(_module(config, "alignment").get("tool") or ""), "samtools"]
+            )
+
     if _enabled(config, "umi_deduplication"):
         tools.extend(["umi_tools", "samtools"])
-    if _enabled(config, "alignment"):
-        tools.extend([str(_module(config, "alignment").get("tool") or ""), "samtools"])
     if any(
         _enabled(config, name)
         for name in (
@@ -93,6 +125,9 @@ def _required_tools(config: dict[str, Any], samples: list[dict[str, str]]) -> li
             "anomaly_calling",
             "mutation_counts",
             "editing_tracks",
+            "read_mutation_counts",
+            "feature_assignment",
+            "mutation_tracks",
         )
     ):
         tools.append("samtools")
@@ -104,6 +139,20 @@ def _required_tools(config: dict[str, Any], samples: list[dict[str, str]]) -> li
         tools.append("multiqc")
     if _enabled(config, "gene_counts"):
         tools.append(str(_module(config, "gene_counts").get("tool") or "featurecounts"))
+    if config.get("assay") == "nrseq" and (
+        nrseq_needs_fc_genes(config)
+        or nrseq_needs_fc_exons(config)
+        or nrseq_feature_enabled(config, "transcripts")
+        or nrseq_feature_enabled(config, "exonic_bins")
+        or nrseq_feature_enabled(config, "three_prime_utr")
+    ):
+        tools.append("featurecounts")
+    if (
+        config.get("assay") == "nrseq"
+        and nrseq_feature_enabled(config, "three_prime_utr")
+        and three_prime_utr_mode(config) == "denovo"
+    ):
+        tools.append("bedtools")
     if _enabled(config, "salmon_quantification"):
         tools.append("salmon")
     if _enabled(config, "rsem_quantification"):
@@ -146,7 +195,7 @@ def _validate_adapters(
     errors: list[str],
     warnings: list[str],
 ) -> None:
-    if not _enabled(config, "trimming"):
+    if input_stage(config) == "aligned_bam" or not _enabled(config, "trimming"):
         return
     trimming = _module(config, "trimming")
     tool = str(trimming.get("tool") or "")
@@ -214,13 +263,19 @@ def _validate_umi_settings(
     warnings: list[str],
 ) -> None:
     stage = input_stage(config)
-    if stage not in {"raw", "demultiplexed", "umi_extracted"}:
+    allowed_stages = (
+        {"raw", "demultiplexed", "umi_extracted", "aligned_bam"}
+        if config.get("assay") == "nrseq"
+        else {"raw", "demultiplexed", "umi_extracted"}
+    )
+    if stage not in allowed_stages:
         errors.append(
-            "preprocessing.input_stage must be raw, demultiplexed, or umi_extracted"
+            "preprocessing.input_stage must be "
+            + ", ".join(sorted(allowed_stages))
         )
-    if stage == "umi_extracted" and _enabled(config, "umi_extraction"):
+    if stage in {"umi_extracted", "aligned_bam"} and _enabled(config, "umi_extraction"):
         warnings.append(
-            "UMI extraction is bypassed for preprocessing.input_stage: umi_extracted"
+            f"UMI extraction is bypassed for preprocessing.input_stage: {stage}"
         )
     if _enabled(config, "mark_duplicates") and _enabled(config, "umi_deduplication"):
         errors.append(
@@ -228,15 +283,15 @@ def _validate_umi_settings(
         )
     if (
         _enabled(config, "umi_deduplication")
-        and stage != "umi_extracted"
+        and stage not in {"umi_extracted", "aligned_bam"}
         and not _enabled(config, "umi_extraction")
     ):
         errors.append(
-            "UMI deduplication requires UMI extraction unless preprocessing.input_stage is umi_extracted"
+            "UMI deduplication requires UMI extraction unless preprocessing.input_stage is umi_extracted or aligned_bam"
         )
 
     umi = _module(config, "umi_extraction")
-    if _enabled(config, "umi_extraction"):
+    if stage != "aligned_bam" and _enabled(config, "umi_extraction"):
         method = str(umi.get("method", "string"))
         if method not in {"string", "regex"}:
             errors.append("modules.umi_extraction.method must be string or regex")
@@ -354,6 +409,262 @@ def _validate_umi_settings(
             errors.append(str(exc))
 
 
+def _validate_anomaly_calling(
+    config: dict[str, Any],
+    samples: list[dict[str, str]],
+    valid_library_types_seen: bool,
+    errors: list[str],
+) -> None:
+    if not _enabled(config, "anomaly_calling"):
+        return
+
+    ac = _module(config, "anomaly_calling")
+    reference = config.get("reference", {}) or {}
+    mode = str(ac.get("mode", "auto")).strip().lower()
+    if mode not in ANOMALY_MODES:
+        errors.append(
+            "modules.anomaly_calling.mode must be auto, controls, controls_only, treated, or all_samples"
+        )
+        selected: list[str] = []
+    elif valid_library_types_seen:
+        try:
+            selected, _ = anomaly_calling_selection(config, samples)
+        except ValueError as exc:
+            errors.append(str(exc))
+            selected = []
+        else:
+            if not selected and mode != "controls_only":
+                if mode == "controls":
+                    errors.append(
+                        "modules.anomaly_calling.mode is 'controls', but no negative_control samples are present"
+                    )
+                else:
+                    errors.append(
+                        f"modules.anomaly_calling (mode={mode}) selected zero BAMs"
+                    )
+    else:
+        selected = []
+
+    # FASTA is required whenever anomaly calling will inspect at least one BAM
+    # (controls_only with zero negative_control samples safely emits an empty snps.txt).
+    if (mode != "controls_only" or bool(selected)) and not reference.get("fasta"):
+        errors.append("reference.fasta is required by modules.anomaly_calling")
+
+    for key, min_val in (
+        ("min_base_quality", 0),
+        ("min_depth", 1),
+        ("min_alt", 1),
+    ):
+        try:
+            if int(ac.get(key, min_val)) < min_val:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(
+                f"modules.anomaly_calling.{key} must be an integer >= {min_val}"
+            )
+    for key, default_f in (("min_freq", 0.25), ("target_min_freq", 0.90)):
+        try:
+            val = float(ac.get(key, default_f))
+            if not (0.0 < val <= 1.0):
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(f"modules.anomaly_calling.{key} must be in (0, 1]")
+    try:
+        err_r = float(ac.get("err_rate", 0.002))
+        if not (0.0 < err_r < 1.0):
+            raise ValueError
+    except (TypeError, ValueError):
+        errors.append("modules.anomaly_calling.err_rate must be in (0, 1)")
+    try:
+        p_cut = float(ac.get("p_cutoff", 1e-4))
+        if not (0.0 < p_cut <= 1.0):
+            raise ValueError
+    except (TypeError, ValueError):
+        errors.append("modules.anomaly_calling.p_cutoff must be in (0, 1]")
+
+    no_ctl = ac.get("no_control")
+    if isinstance(no_ctl, dict) and no_ctl:
+        try:
+            if int(no_ctl.get("min_depth", 20)) < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append("modules.anomaly_calling.no_control.min_depth must be >= 1")
+        try:
+            nc_freq = float(no_ctl.get("min_freq", 0.35))
+            if not (0.0 < nc_freq <= 1.0):
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append("modules.anomaly_calling.no_control.min_freq must be in (0, 1]")
+        try:
+            nc_err = float(no_ctl.get("err_rate", 0.10))
+            if not (0.0 < nc_err < 1.0):
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append("modules.anomaly_calling.no_control.err_rate must be in (0, 1)")
+        strat = str(no_ctl.get("sample_strategy", "depth")).strip().lower()
+        if strat not in {"depth", "random"}:
+            errors.append(
+                "modules.anomaly_calling.no_control.sample_strategy must be depth or random"
+            )
+        try:
+            max_s = int(no_ctl.get("max_samples", -1))
+            if max_s == 0 or max_s < -1:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(
+                "modules.anomaly_calling.no_control.max_samples must be -1 or >= 1"
+            )
+        explicit_s = no_ctl.get("samples") or []
+        if explicit_s:
+            known = set(sample_ids(samples))
+            unknown = [str(s) for s in explicit_s if str(s) not in known]
+            if unknown:
+                errors.append(
+                    "modules.anomaly_calling.no_control.samples references unknown sample(s): "
+                    + ", ".join(unknown)
+                )
+
+
+def _check_star_md_tag(
+    config: dict[str, Any], module_label: str, errors: list[str]
+) -> None:
+    if input_stage(config) == "aligned_bam":
+        return
+    aligner = str(_module(config, "alignment").get("tool") or "")
+    if aligner != "star":
+        return
+    active_tools = config.get("tools", {}) or {}
+    star_profile = active_tools.get("star", {}).get("params", {}) or {}
+    base_align = dict(star_profile.get("align", star_profile) or {})
+    mod_align = _module(config, "alignment").get("params", {}) or {}
+    if isinstance(mod_align.get("align"), dict):
+        mod_align = mod_align.get("align", {}) or {}
+    base_align.update(mod_align)
+    sam_attrs = str(base_align.get("outSAMattributes", "NH HI AS NM MD")).split()
+    if "MD" not in sam_attrs:
+        errors.append(
+            f"STAR outSAMattributes must include 'MD' when {module_label} is enabled"
+        )
+
+
+def _validate_inline_barcodes_common(
+    config: dict[str, Any],
+    samples: list[dict[str, str]],
+    errors: list[str],
+    warnings: list[str],
+    require_ip_barcode_when_preprocessed: bool = False,
+) -> None:
+    stage = input_stage(config)
+    if stage == "aligned_bam":
+        return
+
+    if stage != "raw" and _enabled(config, "inline_barcode_demultiplexing"):
+        warnings.append(
+            f"Inline-barcode demultiplexing is bypassed for preprocessing.input_stage: {stage}"
+        )
+
+    demux = _module(config, "inline_barcode_demultiplexing")
+    if _enabled(config, "inline_barcode_demultiplexing"):
+        if str(demux.get("read", "R1")) not in {"R1", "R2"}:
+            errors.append("modules.inline_barcode_demultiplexing.read must be R1 or R2")
+        if str(demux.get("end", "5prime")) not in {"5prime", "3prime"}:
+            errors.append(
+                "modules.inline_barcode_demultiplexing.end must be 5prime or 3prime"
+            )
+        try:
+            if int(demux.get("max_mismatches", 0)) < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(
+                "modules.inline_barcode_demultiplexing.max_mismatches must be >= 0"
+            )
+
+    demux_enabled = _enabled(config, "inline_barcode_demultiplexing")
+    barcode_aware_trim = bool(
+        (_module(config, "trimming").get("adapters") or {}).get("barcode_aware", False)
+    )
+    demux_runs = stage == "raw" and demux_enabled
+    pools: dict[str, list[dict[str, str]]] = {}
+    barcode_name_owners: dict[tuple[str, str], str] = {}
+    barcode_sequence_owners: dict[tuple[str, str], tuple[str, str]] = {}
+    parsed_by_unit: dict[str, list[tuple[str, str]]] = {}
+
+    for row in samples:
+        unit = unit_key(row)
+        pool = row.get("pool_id", "")
+        try:
+            barcodes = parse_inline_barcodes(row.get("inline_barcodes", ""))
+        except ValueError as exc:
+            errors.append(f"Sample unit {unit}: {exc}")
+            barcodes = []
+        parsed_by_unit[unit] = barcodes
+
+        if demux_runs and barcodes and not pool:
+            errors.append(f"Sample unit {unit} has inline barcodes but no pool_id")
+        if not demux_runs:
+            if len(barcodes) > 1:
+                errors.append(
+                    f"Preprocessed unit {unit} must specify at most one Name=SEQUENCE in inline_barcodes"
+                )
+            elif (
+                require_ip_barcode_when_preprocessed
+                and (demux_enabled or barcode_aware_trim)
+                and row.get("library_type") == "ip"
+                and len(barcodes) != 1
+            ):
+                errors.append(
+                    f"Preprocessed IP unit {unit} requires one known Name=SEQUENCE in inline_barcodes"
+                )
+
+        if pool:
+            pools.setdefault(pool, []).append(row)
+            for name, sequence in barcodes:
+                owner_key = (pool, name)
+                if (
+                    owner_key in barcode_name_owners
+                    and barcode_name_owners[owner_key] != unit
+                ):
+                    errors.append(
+                        f"Inline barcode {name} is assigned to multiple units in pool {pool}"
+                    )
+                barcode_name_owners[owner_key] = unit
+                sequence_key = (pool, sequence)
+                previous = barcode_sequence_owners.get(sequence_key)
+                assignment = (name, unit)
+                if previous is not None and previous != assignment:
+                    errors.append(
+                        f"Inline barcode sequence {sequence} has multiple assignments in pool {pool}: "
+                        f"{previous[0]} ({previous[1]}) and {name} ({unit})"
+                    )
+                barcode_sequence_owners[sequence_key] = assignment
+
+    for sample, sample_rows in units_by_sample(samples).items():
+        has_bc = [bool(parsed_by_unit.get(unit_key(r))) for r in sample_rows]
+        if len(set(has_bc)) > 1:
+            errors.append(
+                f"Sample {sample} mixes barcoded and unbarcoded units; "
+                "every unit of a barcoded sample must specify inline_barcodes"
+            )
+
+    for pool, rows in pools.items():
+        signatures = {
+            (
+                row.get("fastq_1", ""),
+                row.get("fastq_2", ""),
+                row.get("sra_id", ""),
+                row.get("sra_layout", ""),
+            )
+            for row in rows
+        }
+        if len(signatures) != 1:
+            errors.append(f"Rows in pool {pool} must repeat identical FASTQ/SRA inputs")
+        if len(rows) > 1 and demux_runs:
+            if any(not row.get("inline_barcodes") for row in rows):
+                errors.append(
+                    f"Every row in shared pool {pool} requires inline_barcodes"
+                )
+
+
 def _validate_mutational_profiling(
     config: dict[str, Any],
     samples: list[dict[str, str]],
@@ -406,8 +717,6 @@ def _validate_mutational_profiling(
             valid_library_types_seen = False
 
     reference = config.get("reference", {}) or {}
-    aligner = str(_module(config, "alignment").get("tool") or "")
-    active_tools = config.get("tools", {}) or {}
 
     if _enabled(config, "editing_tracks") and not _enabled(config, "mutation_counts"):
         errors.append("modules.editing_tracks requires modules.mutation_counts to be enabled")
@@ -435,71 +744,9 @@ def _validate_mutational_profiling(
         except (TypeError, ValueError):
             errors.append("modules.mutation_counts.indel_flank must be an integer")
 
-        if aligner == "star":
-            star_profile = active_tools.get("star", {}).get("params", {}) or {}
-            base_align = dict(star_profile.get("align", star_profile) or {})
-            mod_align = _module(config, "alignment").get("params", {}) or {}
-            if isinstance(mod_align.get("align"), dict):
-                mod_align = mod_align.get("align", {}) or {}
-            base_align.update(mod_align)
-            sam_attrs = str(base_align.get("outSAMattributes", "NH HI AS NM MD")).split()
-            if "MD" not in sam_attrs:
-                errors.append(
-                    "STAR outSAMattributes must include 'MD' when modules.mutation_counts is enabled"
-                )
+        _check_star_md_tag(config, "modules.mutation_counts", errors)
 
-    if _enabled(config, "anomaly_calling"):
-        ac = _module(config, "anomaly_calling")
-        if not reference.get("fasta"):
-            errors.append("reference.fasta is required by modules.anomaly_calling")
-        mode = str(ac.get("mode", "auto")).strip().lower()
-        if mode not in ANOMALY_MODES:
-            errors.append(
-                "modules.anomaly_calling.mode must be auto, controls, treated, or all_samples"
-            )
-        elif valid_library_types_seen:
-            selected, _ = anomaly_calling_selection(config, samples)
-            if not selected:
-                if mode == "controls":
-                    errors.append(
-                        "modules.anomaly_calling.mode is 'controls', but no negative_control samples are present"
-                    )
-                else:
-                    errors.append(
-                        f"modules.anomaly_calling (mode={mode}) selected zero BAMs"
-                    )
-
-        for key, min_val in (
-            ("min_base_quality", 0),
-            ("min_depth", 1),
-            ("min_alt", 1),
-        ):
-            try:
-                if int(ac.get(key, min_val)) < min_val:
-                    raise ValueError
-            except (TypeError, ValueError):
-                errors.append(
-                    f"modules.anomaly_calling.{key} must be an integer >= {min_val}"
-                )
-        for key, default_f in (("min_freq", 0.25), ("target_min_freq", 0.90)):
-            try:
-                val = float(ac.get(key, default_f))
-                if not (0.0 < val <= 1.0):
-                    raise ValueError
-            except (TypeError, ValueError):
-                errors.append(f"modules.anomaly_calling.{key} must be in (0, 1]")
-        try:
-            err_r = float(ac.get("err_rate", 0.002))
-            if not (0.0 < err_r < 1.0):
-                raise ValueError
-        except (TypeError, ValueError):
-            errors.append("modules.anomaly_calling.err_rate must be in (0, 1)")
-        try:
-            p_cut = float(ac.get("p_cutoff", 1e-4))
-            if not (0.0 < p_cut <= 1.0):
-                raise ValueError
-        except (TypeError, ValueError):
-            errors.append("modules.anomaly_calling.p_cutoff must be in (0, 1]")
+    _validate_anomaly_calling(config, samples, valid_library_types_seen, errors)
 
     if _enabled(config, "editing_tracks"):
         et = _module(config, "editing_tracks")
@@ -515,6 +762,298 @@ def _validate_mutational_profiling(
                 )
 
 
+def _validate_nrseq(
+    config: dict[str, Any],
+    samples: list[dict[str, str]],
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    if config.get("assay") != "nrseq":
+        return
+
+    stage = input_stage(config)
+    raw_layouts: set[str] = set()
+    for sample in sample_ids(samples):
+        try:
+            raw_layouts.add(sample_layout(samples, sample))
+        except ValueError:
+            continue
+
+    _validate_umi_settings(config, samples, raw_layouts, errors, warnings)
+    if (
+        _enabled(config, "inline_barcode_demultiplexing")
+        or any(row.get("inline_barcodes") for row in samples)
+    ):
+        _validate_inline_barcodes_common(
+            config,
+            samples,
+            errors,
+            warnings,
+            require_ip_barcode_when_preprocessed=False,
+        )
+
+    if stage == "aligned_bam":
+        if _enabled(config, "alignment"):
+            errors.append(
+                "modules.alignment.enabled must be false when preprocessing.input_stage is aligned_bam"
+            )
+        bypassed = [
+            name
+            for name in (
+                "fastq_qc",
+                "trimming",
+                "inline_barcode_demultiplexing",
+                "umi_extraction",
+            )
+            if _enabled(config, name)
+        ]
+        if bypassed:
+            warnings.append(
+                "FASTQ preprocessing modules are bypassed when preprocessing.input_stage is aligned_bam: "
+                + ", ".join(bypassed)
+            )
+        if _enabled(config, "salmon_quantification") or _enabled(
+            config, "rsem_quantification"
+        ):
+            errors.append(
+                "Transcriptome quantification (Salmon/RSEM) requires FASTQ alignment and cannot be used with preprocessing.input_stage: aligned_bam"
+            )
+        for row in samples:
+            sample = row.get("sample_id", "<unknown>")
+            bam_val = row.get("bam", "")
+            if bam_val and not _project_path(config, bam_val).exists():
+                warnings.append(f"BAM path does not exist yet: {bam_val}")
+            layout_val = row.get("layout", "")
+            if layout_val and layout_val not in {"single", "paired"}:
+                errors.append(
+                    f"Sample {sample} has invalid layout '{layout_val}' (expected single or paired)"
+                )
+    else:
+        for row in samples:
+            if row.get("sra_id") and not row.get("fastq_1"):
+                if row.get("sra_layout") not in {"single", "paired"}:
+                    errors.append(
+                        f"NR-seq SRA sample unit {unit_key(row)} requires explicit sra_layout (single or paired)"
+                    )
+        aligner = str(_module(config, "alignment").get("tool") or "")
+        if aligner == "hisat3n":
+            try:
+                hisat3n_base_change(config)
+            except ValueError as exc:
+                errors.append(str(exc))
+
+    valid_library_types_seen = True
+    for sample in sample_ids(samples):
+        try:
+            processed_sample_layout(config, samples, sample)
+        except ValueError as exc:
+            errors.append(str(exc))
+        for key in ("condition", "replicate", "strandedness", "library_type"):
+            try:
+                sample_metadata(samples, sample, key)
+            except ValueError as exc:
+                errors.append(str(exc))
+                if key == "library_type":
+                    valid_library_types_seen = False
+        try:
+            lib_type = normalize_mutprof_library_type(
+                sample_metadata(samples, sample, "library_type")
+            )
+            if lib_type not in VALID_LIBRARY_TYPES:
+                errors.append(
+                    f"Sample {sample} has invalid library_type '{lib_type}' "
+                    "(expected treated or negative_control)"
+                )
+                valid_library_types_seen = False
+        except ValueError:
+            valid_library_types_seen = False
+
+    _validate_anomaly_calling(config, samples, valid_library_types_seen, errors)
+
+    reference = config.get("reference", {}) or {}
+    active_tools = config.get("tools", {}) or {}
+
+    if _enabled(config, "feature_assignment"):
+        unknown_feats = sorted(
+            set(nrseq_features_dict(config)).difference(VALID_NRSEQ_FEATURES)
+        )
+        if unknown_feats:
+            errors.append(
+                "Unsupported modules.feature_assignment.features key(s): "
+                + ", ".join(unknown_feats)
+                + f" (allowed: {', '.join(sorted(VALID_NRSEQ_FEATURES))})"
+            )
+
+        tec_mode = "genome"
+        if nrseq_feature_enabled(config, "tec"):
+            try:
+                tec_mode = resolve_nrseq_tec_mode(config)
+            except ValueError as exc:
+                errors.append(str(exc))
+            else:
+                aligner = str(_module(config, "alignment").get("tool") or "")
+                if tec_mode == "transcriptome" and (
+                    stage == "aligned_bam" or aligner != "star"
+                ):
+                    errors.append(
+                        "modules.feature_assignment.tec.mode: transcriptome requires STAR FASTQ alignment; "
+                        "use auto or genome for HISAT-3N or aligned_bam runs"
+                    )
+                if nrseq_needs_rsem_transcript_bam(config):
+                    rsem_q = (
+                        (active_tools.get("rsem", {}).get("params", {}) or {}).get(
+                            "quant", {}
+                        )
+                        or {}
+                    )
+                    if bool(rsem_q.get("no_bam_output", False)):
+                        errors.append(
+                            "tools/rsem.yaml params.quant.no_bam_output must be false when RSEM supplies transcriptome BAMs for NR-seq TEC assignment"
+                        )
+            try:
+                if int(
+                    (_module(config, "feature_assignment").get("tec") or {}).get(
+                        "end_overhang", 2
+                    )
+                ) < 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors.append(
+                    "modules.feature_assignment.tec.end_overhang must be an integer >= 0"
+                )
+
+        junc_annot_only = nrseq_feature_enabled(config, "junctions") and bool(
+            (_module(config, "feature_assignment").get("junctions") or {}).get(
+                "annotated_only", False
+            )
+        )
+        needs_gtf = (
+            nrseq_needs_fc_genes(config)
+            or nrseq_needs_fc_exons(config)
+            or nrseq_feature_enabled(config, "transcripts")
+            or nrseq_feature_enabled(config, "exonic_bins")
+            or nrseq_feature_enabled(config, "three_prime_utr")
+            or (nrseq_feature_enabled(config, "tec") and tec_mode == "genome")
+            or junc_annot_only
+        )
+        if needs_gtf and not reference.get("gtf"):
+            errors.append(
+                "reference.gtf is required by enabled NR-seq feature_assignment / normalization modules"
+            )
+
+        if nrseq_feature_enabled(config, "three_prime_utr"):
+            utr_mode = three_prime_utr_mode(config)
+            if utr_mode not in VALID_3UTR_MODES:
+                errors.append(
+                    "modules.feature_assignment.three_prime_utr.mode must be annotated or denovo"
+                )
+            for sample in sample_ids(samples):
+                try:
+                    if sample_strandedness(samples, sample) == "unstranded":
+                        errors.append(
+                            f"Sample {sample} is unstranded, but modules.feature_assignment.features.three_prime_utr "
+                            "requires forward or reverse strandedness"
+                        )
+                except ValueError:
+                    continue
+            if utr_mode == "denovo":
+                if not reference.get("fasta"):
+                    errors.append(
+                        "reference.fasta is required when modules.feature_assignment.three_prime_utr.mode is denovo"
+                    )
+                utr_cfg = three_prime_utr_settings(config)
+                for key, min_v in (
+                    ("coverage_cutoff", 1),
+                    ("cluster_distance_bp", 0),
+                    ("gene_extension_bp", 0),
+                ):
+                    try:
+                        if int(utr_cfg.get(key, min_v)) < min_v:
+                            raise ValueError
+                    except (TypeError, ValueError):
+                        errors.append(
+                            f"modules.feature_assignment.three_prime_utr.{key} must be an integer >= {min_v}"
+                        )
+
+    if _enabled(config, "read_mutation_counts"):
+        mc = _module(config, "read_mutation_counts")
+        try:
+            parse_configured_mut_types(config, "read_mutation_counts")
+        except ValueError as exc:
+            errors.append(str(exc))
+        for key, min_val in (("min_base_quality", 0), ("min_end_distance", 0)):
+            try:
+                if int(mc.get(key, min_val)) < min_val:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors.append(
+                    f"modules.read_mutation_counts.{key} must be an integer >= {min_val}"
+                )
+        try:
+            int(mc.get("indel_flank", 3))
+        except (TypeError, ValueError):
+            errors.append("modules.read_mutation_counts.indel_flank must be an integer")
+        overlap = str(mc.get("overlap_resolution", "quality_first")).strip().lower()
+        if overlap not in VALID_OVERLAP_MODES:
+            errors.append(
+                "modules.read_mutation_counts.overlap_resolution must be quality_first or prefer_mutant"
+            )
+        _check_star_md_tag(config, "modules.read_mutation_counts", errors)
+
+    if _enabled(config, "ezbakr_tables"):
+        if not _enabled(config, "read_mutation_counts"):
+            errors.append(
+                "modules.ezbakr_tables requires modules.read_mutation_counts to be enabled"
+            )
+        if not any(ezbakr_formats(config).values()):
+            errors.append(
+                "modules.ezbakr_tables is enabled, but none of formats.{arrow, cB, cUP} are true"
+            )
+
+    if _enabled(config, "site_mutation_counts"):
+        if not _enabled(config, "read_mutation_counts"):
+            errors.append(
+                "modules.site_mutation_counts requires modules.read_mutation_counts to be enabled"
+            )
+        sc = _module(config, "site_mutation_counts")
+        try:
+            min_c = int(sc.get("min_coverage", 10))
+            max_c = int(sc.get("max_coverage", 1000000))
+            if min_c < 1 or max_c < min_c:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(
+                "modules.site_mutation_counts requires integer 1 <= min_coverage <= max_coverage"
+            )
+
+    if _enabled(config, "mutation_tracks"):
+        if not _enabled(config, "read_mutation_counts"):
+            errors.append(
+                "modules.mutation_tracks requires modules.read_mutation_counts to be enabled"
+            )
+        fmt = track_format_setting(config)
+        if fmt not in VALID_TRACK_FORMATS:
+            errors.append(
+                "modules.mutation_tracks.format must be bigwig, tdf, or both"
+            )
+        if bool(_module(config, "mutation_tracks").get("normalize", True)) and (
+            normalization_mode_source(config) == "none"
+        ):
+            warnings.append(
+                "modules.mutation_tracks.normalize is true, but neither exons nor genes feature assignment is enabled; "
+                "tracks will use unscaled (1.0) factors"
+            )
+
+    if not (
+        _enabled(config, "ezbakr_tables")
+        or _enabled(config, "site_mutation_counts")
+        or _enabled(config, "mutation_tracks")
+    ):
+        errors.append(
+            "NR-seq runs must enable at least one output module: ezbakr_tables, site_mutation_counts, or mutation_tracks"
+        )
+
+
 def _validate_eclip(
     config: dict[str, Any],
     samples: list[dict[str, str]],
@@ -524,27 +1063,13 @@ def _validate_eclip(
     if config.get("assay") != "eclip":
         return
 
-    stage = input_stage(config)
-    if stage != "raw" and _enabled(config, "inline_barcode_demultiplexing"):
-        warnings.append(
-            f"Inline-barcode demultiplexing is bypassed for preprocessing.input_stage: {stage}"
-        )
-
-    demux = _module(config, "inline_barcode_demultiplexing")
-    if _enabled(config, "inline_barcode_demultiplexing"):
-        if str(demux.get("read", "R1")) not in {"R1", "R2"}:
-            errors.append("modules.inline_barcode_demultiplexing.read must be R1 or R2")
-        if str(demux.get("end", "5prime")) not in {"5prime", "3prime"}:
-            errors.append(
-                "modules.inline_barcode_demultiplexing.end must be 5prime or 3prime"
-            )
-        try:
-            if int(demux.get("max_mismatches", 0)) < 0:
-                raise ValueError
-        except (TypeError, ValueError):
-            errors.append(
-                "modules.inline_barcode_demultiplexing.max_mismatches must be >= 0"
-            )
+    _validate_inline_barcodes_common(
+        config,
+        samples,
+        errors,
+        warnings,
+        require_ip_barcode_when_preprocessed=True,
+    )
 
     for row in samples:
         if row.get("sra_id") and not row.get("fastq_1"):
@@ -621,90 +1146,6 @@ def _validate_eclip(
             except ValueError as exc:
                 errors.append(str(exc))
 
-    demux_enabled = _enabled(config, "inline_barcode_demultiplexing")
-    barcode_aware_trim = bool(
-        (_module(config, "trimming").get("adapters") or {}).get("barcode_aware", False)
-    )
-    demux_runs = stage == "raw" and demux_enabled
-    pools: dict[str, list[dict[str, str]]] = {}
-    barcode_name_owners: dict[tuple[str, str], str] = {}
-    barcode_sequence_owners: dict[tuple[str, str], tuple[str, str]] = {}
-    parsed_by_unit: dict[str, list[tuple[str, str]]] = {}
-
-    for row in samples:
-        unit = unit_key(row)
-        pool = row.get("pool_id", "")
-        try:
-            barcodes = parse_inline_barcodes(row.get("inline_barcodes", ""))
-        except ValueError as exc:
-            errors.append(f"Sample unit {unit}: {exc}")
-            barcodes = []
-        parsed_by_unit[unit] = barcodes
-
-        if demux_runs and barcodes and not pool:
-            errors.append(f"Sample unit {unit} has inline barcodes but no pool_id")
-        if not demux_runs:
-            if len(barcodes) > 1:
-                errors.append(
-                    f"Preprocessed unit {unit} must specify at most one Name=SEQUENCE in inline_barcodes"
-                )
-            elif (
-                (demux_enabled or barcode_aware_trim)
-                and row.get("library_type") == "ip"
-                and len(barcodes) != 1
-            ):
-                errors.append(
-                    f"Preprocessed IP unit {unit} requires one known Name=SEQUENCE in inline_barcodes"
-                )
-
-        if pool:
-            pools.setdefault(pool, []).append(row)
-        if pool:
-            for name, sequence in barcodes:
-                owner_key = (pool, name)
-                if owner_key in barcode_name_owners and barcode_name_owners[
-                    owner_key
-                ] != unit:
-                    errors.append(
-                        f"Inline barcode {name} is assigned to multiple units in pool {pool}"
-                    )
-                barcode_name_owners[owner_key] = unit
-                sequence_key = (pool, sequence)
-                previous = barcode_sequence_owners.get(sequence_key)
-                assignment = (name, unit)
-                if previous is not None and previous != assignment:
-                    errors.append(
-                        f"Inline barcode sequence {sequence} has multiple assignments in pool {pool}: "
-                        f"{previous[0]} ({previous[1]}) and {name} ({unit})"
-                    )
-                barcode_sequence_owners[sequence_key] = assignment
-
-    for sample, sample_rows in units_by_sample(samples).items():
-        has_bc = [bool(parsed_by_unit.get(unit_key(r))) for r in sample_rows]
-        if len(set(has_bc)) > 1:
-            errors.append(
-                f"Sample {sample} mixes barcoded and unbarcoded units; "
-                "every unit of a barcoded sample must specify inline_barcodes"
-            )
-
-    for pool, rows in pools.items():
-        signatures = {
-            (
-                row.get("fastq_1", ""),
-                row.get("fastq_2", ""),
-                row.get("sra_id", ""),
-                row.get("sra_layout", ""),
-            )
-            for row in rows
-        }
-        if len(signatures) != 1:
-            errors.append(f"Rows in pool {pool} must repeat identical FASTQ/SRA inputs")
-        if len(rows) > 1 and demux_runs:
-            if any(not row.get("inline_barcodes") for row in rows):
-                errors.append(
-                    f"Every row in shared pool {pool} requires inline_barcodes"
-                )
-
     for module_name in ("coverage", "crosslink_sites", "enrichment"):
         if not _enabled(config, module_name):
             continue
@@ -733,6 +1174,7 @@ def validate_resolved_config(
     errors: list[str] = []
     warnings: list[str] = []
     assay = config.get("assay")
+    stage = input_stage(config)
 
     if config.get("schema_version") != 2:
         errors.append("Run config must set schema_version: 2")
@@ -742,22 +1184,30 @@ def validate_resolved_config(
         "atacseq",
         "eclip",
         "mutational_profiling",
+        "nrseq",
     }:
         errors.append(f"Unsupported assay: {assay}")
     for key in ("project", "samples", "reference", "results_dir", "modules"):
         if key not in config:
             errors.append(f"Resolved config is missing required key: {key}")
 
-    if not _enabled(config, "alignment"):
-        errors.append("modules.alignment must be enabled")
+    if stage == "aligned_bam" and assay != "nrseq":
+        errors.append(
+            f"preprocessing.input_stage: aligned_bam is supported only for assay: nrseq (got {assay})"
+        )
+
     aligner = str(_module(config, "alignment").get("tool") or "")
-    if aligner not in ALIGNMENT_TOOLS:
-        errors.append(f"Unsupported modules.alignment.tool: {aligner}")
+    if stage != "aligned_bam":
+        if not _enabled(config, "alignment"):
+            errors.append("modules.alignment must be enabled")
+        if aligner not in ALIGNMENT_TOOLS:
+            errors.append(f"Unsupported modules.alignment.tool: {aligner}")
 
     _validate_tool_extras(config, errors)
     _validate_adapters(config, samples, errors, warnings)
     _validate_eclip(config, samples, errors, warnings)
     _validate_mutational_profiling(config, samples, errors, warnings)
+    _validate_nrseq(config, samples, errors, warnings)
 
     if assay != "eclip" and _enabled(config, "coverage"):
         if _module(config, "coverage").get("strand_mode") == "separate":
@@ -770,11 +1220,18 @@ def validate_resolved_config(
         min_mapq = _module(config, "bam_filter").get("min_mapq")
         if min_mapq not in (None, ""):
             try:
-                if int(min_mapq) > 60 and aligner in ALIGNMENT_TOOLS and aligner != "star":
+                if (
+                    stage != "aligned_bam"
+                    and int(min_mapq) > 60
+                    and aligner in ALIGNMENT_TOOLS
+                    and aligner != "star"
+                ):
                     errors.append(
                         f"modules.bam_filter.min_mapq={min_mapq} exceeds the MAPQ range of "
                         f"aligner '{aligner}' (MAPQ 255 is STAR-specific)"
                     )
+                else:
+                    int(min_mapq)
             except (TypeError, ValueError):
                 errors.append("modules.bam_filter.min_mapq must be an integer")
 
@@ -791,7 +1248,8 @@ def validate_resolved_config(
 
     reference = config.get("reference", {}) or {}
     if (
-        aligner in INDEX_KEYS
+        stage != "aligned_bam"
+        and aligner in INDEX_KEYS
         and index_requires_build(config, aligner)
         and not genome_fasta(config)
     ):
@@ -799,7 +1257,9 @@ def validate_resolved_config(
             f"reference.fasta is required because the {aligner} index must be built"
         )
 
-    if assay in {"rnaseq", "mutational_profiling"} and _enabled(config, "gene_counts"):
+    if assay in {"rnaseq", "mutational_profiling", "nrseq"} and _enabled(
+        config, "gene_counts"
+    ):
         modes = _module(config, "gene_counts").get("modes", {}) or {}
         if not any(bool(value) for value in modes.values()):
             errors.append(
@@ -844,16 +1304,18 @@ def validate_resolved_config(
                 "RSEM layout, strandedness, and execution inputs are inferred by the workflow; "
                 "remove from tools/rsem.yaml params.quant: " + ", ".join(conflicts)
             )
-    if assay in {"rnaseq", "mutational_profiling"} and transcript_quant:
+    if assay in {"rnaseq", "mutational_profiling", "nrseq"} and transcript_quant:
         if not reference.get("gtf"):
             errors.append("reference.gtf is required by transcript quantification")
         if not reference.get("fasta"):
             errors.append("reference.fasta is required by transcript quantification")
 
     needs_transcriptome = (
-        bool(_module(config, "alignment").get("transcriptome_bam")) or transcript_quant
+        (stage != "aligned_bam" and bool(_module(config, "alignment").get("transcriptome_bam")))
+        or transcript_quant
+        or nrseq_needs_star_transcriptome_bam(config)
     )
-    if needs_transcriptome:
+    if needs_transcriptome and stage != "aligned_bam":
         if aligner != "star":
             errors.append("STAR is required for transcriptome BAM output")
         star_params = active_tools.get("star", {}).get("params", {}) or {}
@@ -894,7 +1356,7 @@ def validate_resolved_config(
                 f"Reference path does not exist yet: reference.{ref_key} = {value}"
             )
 
-    required_cols = required_columns_for_assay(str(assay))
+    required_cols = required_columns_for_assay(str(assay), stage)
     for sample in sample_ids(samples):
         try:
             sample_layout(samples, sample)
@@ -907,7 +1369,7 @@ def validate_resolved_config(
                 continue
             if not row.get(column):
                 errors.append(f"Sample {sample} is missing {column}")
-        if assay in {"rnaseq", "mutational_profiling"} and row.get(
+        if assay in {"rnaseq", "mutational_profiling", "nrseq"} and row.get(
             "strandedness"
         ) not in {
             "unstranded",
@@ -921,9 +1383,10 @@ def validate_resolved_config(
             errors.append(
                 f"Sample {sample} has invalid sra_layout '{row.get('sra_layout')}'"
             )
-        for fastq_col in ("fastq_1", "fastq_2"):
-            fastq = row.get(fastq_col)
-            if fastq and not _project_path(config, fastq).exists():
-                warnings.append(f"FASTQ path does not exist yet: {fastq}")
+        if stage != "aligned_bam":
+            for fastq_col in ("fastq_1", "fastq_2"):
+                fastq = row.get(fastq_col)
+                if fastq and not _project_path(config, fastq).exists():
+                    warnings.append(f"FASTQ path does not exist yet: {fastq}")
 
     return errors, warnings

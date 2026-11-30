@@ -25,6 +25,7 @@ reference:
     bowtie2:
     star:
     bwa_mem2:
+    hisat3n:
 
   # hg38-specific values used by deepTools and MACS3. Change for another assembly.
   effective_genome_size: 2913022398
