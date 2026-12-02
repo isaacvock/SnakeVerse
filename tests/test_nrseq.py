@@ -341,7 +341,14 @@ def test_nrseq_validation_and_helper_semantics(tmp_path: Path) -> None:
     track_targets = mutation_track_targets(cfg, samples, "results/nrseq_test")
     # 2 samples * 1 mut_type * 6 bins * 2 strands + 1 igv_session.xml = 25
     assert len(track_targets) == 25
-    assert "results/nrseq_test/tracks/mutation_stratified/igv_session.xml" in track_targets
+    assert (
+        "results/nrseq_test/tracks/mutation_stratified/bigwig/igv_session.xml"
+        in track_targets
+    )
+    assert (
+        "results/nrseq_test/tracks/mutation_stratified/bigwig/WT_1.TC.0.pos.bw"
+        in track_targets
+    )
 
     # STAR auto-appends jI jM when junctions feature is enabled
     j_cfg = deepcopy(cfg)
@@ -604,6 +611,7 @@ def test_nrseq_scripts_end_to_end(tmp_path: Path) -> None:
     scale_tsv = tmp_path / "scale.tsv"
     scale_tsv.write_text("S1\t2.0\n", encoding="utf-8")
     tracks_dir = tmp_path / "tracks"
+    bw_dir = tracks_dir / "bigwig"
     subprocess.run(
         [
             sys.executable,
@@ -629,16 +637,17 @@ def test_nrseq_scripts_end_to_end(tmp_path: Path) -> None:
         ],
         check=True,
     )
-    with pyBigWig.open(str(tracks_dir / "S1.TC.1.pos.bw")) as bw:
-        # frag1 covers 0..10 with TC=1 and 2 mates in BAM? No: both mates align to 0..10 (+2 * scale 2.0 = 4.0)
+    assert not list(tracks_dir.glob("*.bw"))
+    with pyBigWig.open(str(bw_dir / "S1.TC.1.pos.bw")) as bw:
+        # frag1 covers 0..10 with TC=1 and 2 mates in BAM (+2 * scale 2.0 = 4.0)
         assert bw.values("chrTest", 4, 5)[0] == pytest.approx(4.0)
-    with pyBigWig.open(str(tracks_dir / "S1.TC.0.pos.bw")) as bw:
+    with pyBigWig.open(str(bw_dir / "S1.TC.0.pos.bw")) as bw:
         # Spliced frag2 (20..30, intron 30..50, 50..60) has 0 coverage across intron 35..45
         assert bw.values("chrTest", 22, 23)[0] == pytest.approx(2.0)
         val_intron = bw.values("chrTest", 35, 36)[0]
         assert val_intron == 0.0 or val_intron != val_intron  # 0 or NaN outside intervals
 
-    xml_out = tracks_dir / "igv_session.xml"
+    xml_out = bw_dir / "igv_session.xml"
     subprocess.run(
         [
             sys.executable,
@@ -647,16 +656,25 @@ def test_nrseq_scripts_end_to_end(tmp_path: Path) -> None:
             str(xml_out),
             "--samples",
             "S1",
+            "S2",
             "--mut-types",
             "TC",
             "--genome-id",
-            "hg38",
+            "/oak/stanford/refs/hg38/hg38.fa",
         ],
         check=True,
     )
     tree = ET.parse(xml_out)
-    merged_tracks = tree.findall(".//Track[@clazz='org.broad.igv.track.MergedTrack']")
-    assert len(merged_tracks) == 2
+    assert tree.getroot().attrib.get("genome") == "hg38"
+    merged_tracks = tree.findall(".//Track[@clazz='org.broad.igv.track.MergedTracks']")
+    assert [el.attrib["name"] for el in merged_tracks] == [
+        "S1 TC (+)",
+        "S1 TC (-)",
+        "S2 TC (+)",
+        "S2 TC (-)",
+    ]
+    assert all(el.attrib.get("alpha") == "1.0" for el in merged_tracks)
+    assert all(len(el.findall("DataRange")) == 1 for el in merged_tracks)
 
     mqc_gen = tmp_path / "gen_mqc.yaml"
     mqc_spec = tmp_path / "spec_mqc.yaml"
@@ -683,6 +701,9 @@ def test_nrseq_scripts_end_to_end(tmp_path: Path) -> None:
         check=True,
     )
     gen_doc = json.loads(mqc_gen.read_text(encoding="utf-8"))
+    assert gen_doc["namespace"] == "NR-seq"
+    assert gen_doc["pconfig"] == gen_doc["headers"]
+    assert all(isinstance(v, dict) for v in gen_doc["pconfig"].values())
     assert gen_doc["data"]["S1"]["masked_snps"] == 1
     assert gen_doc["data"]["S1"]["nrseq_fragments"] == 2
 

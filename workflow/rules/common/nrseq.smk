@@ -1,3 +1,4 @@
+import os
 import shlex
 
 from mutprof import parse_configured_mut_types
@@ -294,7 +295,7 @@ if module_enabled("mutation_tracks"):
                     for sample in SAMPLE_IDS
                 ]
             output:
-                scale=f"{RESULTS_DIR}/tracks/mutation_stratified/scale_factors.tsv"
+                scale=f"{RESULTS_DIR}/mutations/track_scale_factors.tsv"
             log:
                 f"{RESULTS_DIR}/logs/nrseq/track_normalization.log"
             threads:
@@ -333,7 +334,7 @@ if module_enabled("mutation_tracks"):
     else:
         rule compute_nrseq_track_scales:
             output:
-                scale=f"{RESULTS_DIR}/tracks/mutation_stratified/scale_factors.tsv"
+                scale=f"{RESULTS_DIR}/mutations/track_scale_factors.tsv"
             log:
                 f"{RESULTS_DIR}/logs/nrseq/track_normalization.log"
             threads:
@@ -359,7 +360,7 @@ if module_enabled("mutation_tracks"):
         input:
             bam=f"{RESULTS_DIR}/mutations/tmp/{{sample}}.qname.bam",
             counts=f"{RESULTS_DIR}/mutations/read_counts/{{sample}}_counts.csv.gz",
-            scale=f"{RESULTS_DIR}/tracks/mutation_stratified/scale_factors.tsv"
+            scale=f"{RESULTS_DIR}/mutations/track_scale_factors.tsv"
         output:
             tracks=mutation_track_patterns(config, RESULTS_DIR)
         wildcard_constraints:
@@ -381,6 +382,16 @@ if module_enabled("mutation_tracks"):
             ),
             strand=lambda wildcards: sample_mut_call_strand(SAMPLES, wildcards.sample),
             fmt=_TRACK_FMT,
+            tdf_dir=lambda wildcards, output: (
+                os.path.dirname(os.path.dirname(output.tracks[0]))
+                if output.tracks[0].endswith(".bw")
+                else os.path.dirname(output.tracks[0])
+            ),
+            bw_dir=lambda wildcards, output: (
+                os.path.dirname(output.tracks[0])
+                if output.tracks[0].endswith(".bw")
+                else f"{os.path.dirname(output.tracks[0])}/bigwig"
+            ),
             normalize=lambda wildcards: str(
                 bool(module_settings("mutation_tracks").get("normalize", True))
             ),
@@ -388,8 +399,7 @@ if module_enabled("mutation_tracks"):
         shell:
             """
             set -euo pipefail
-            outdir=$(dirname {output.tracks[0]:q})
-            mkdir -p "$outdir" $(dirname {log:q})
+            mkdir -p $(dirname {log:q})
             python {params.script:q} \
                 --bam {input.bam:q} \
                 --counts {input.counts:q} \
@@ -397,7 +407,8 @@ if module_enabled("mutation_tracks"):
                 --mut-types {params.mut_types:q} \
                 --strand {params.strand:q} \
                 --format {params.fmt:q} \
-                --out-dir "$outdir" \
+                --out-dir {params.tdf_dir:q} \
+                --bw-out-dir {params.bw_dir:q} \
                 --scale {input.scale:q} \
                 --normalize {params.normalize:q} \
                 --threads {threads} > {log:q} 2>&1
@@ -409,14 +420,14 @@ if module_enabled("mutation_tracks"):
         rule write_nrseq_igv_session:
             input:
                 bws=[
-                    f"{RESULTS_DIR}/tracks/mutation_stratified/{sample}.{mt}.{k}.{s}.bw"
+                    f"{RESULTS_DIR}/tracks/mutation_stratified/bigwig/{sample}.{mt}.{k}.{s}.bw"
                     for sample in SAMPLE_IDS
                     for mt in parse_configured_mut_types(config, "read_mutation_counts")
                     for k in range(6)
                     for s in ("pos", "min")
                 ]
             output:
-                xml=f"{RESULTS_DIR}/tracks/mutation_stratified/igv_session.xml"
+                xml=f"{RESULTS_DIR}/tracks/mutation_stratified/bigwig/igv_session.xml"
             log:
                 f"{RESULTS_DIR}/logs/nrseq/igv_session.log"
             threads: 2
@@ -432,7 +443,12 @@ if module_enabled("mutation_tracks"):
                 ),
                 genome_id=lambda wildcards: str(
                     (config.get("reference") or {}).get("genome_build")
+                    or (config.get("reference") or {}).get("name")
+                    or (config.get("reference") or {}).get("fasta")
                     or GENOME_SLUG
+                ),
+                igv_genome=lambda wildcards: str(
+                    module_settings("mutation_tracks").get("igv_genome", "") or ""
                 ),
                 script=lambda wildcards: workflow_file("scripts/build_mutation_tracks.py")
             shell:
@@ -443,7 +459,8 @@ if module_enabled("mutation_tracks"):
                     --write-igv-session {output.xml:q} \
                     --samples {params.samples:q} \
                     --mut-types {params.mut_types:q} \
-                    --genome-id {params.genome_id:q} > {log:q} 2>&1
+                    --genome-id {params.genome_id:q} \
+                    --igv-genome {params.igv_genome:q} > {log:q} 2>&1
                 """
 
 

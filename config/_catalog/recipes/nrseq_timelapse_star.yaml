@@ -179,11 +179,13 @@ modules:
     max_coverage: 1000000
 
   # Color-graded cumulative mutation-stratified browser tracks (0..5+ mutations).
-  # format: bigwig (+ pre-overlaid igv_session.xml), tdf, or both.
+  # format: bigwig (in tracks/mutation_stratified/bigwig/ + pre-overlaid igv_session.xml),
+  #         tdf (in tracks/mutation_stratified/), or both.
   mutation_tracks:
     enabled: true
     format: bigwig
     emit_igv_session: true
+    igv_genome: ""
     normalize: true
     use_exons_only: true
     spikein_prefix: ""

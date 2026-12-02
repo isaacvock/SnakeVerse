@@ -380,7 +380,7 @@ def mutation_track_patterns(config: dict[str, Any], results_dir: str) -> list[st
             for k in range(6):
                 for strand in ("pos", "min"):
                     outputs.append(
-                        f"{results_dir}/tracks/mutation_stratified/{{sample}}.{mt}.{k}.{strand}.bw"
+                        f"{results_dir}/tracks/mutation_stratified/bigwig/{{sample}}.{mt}.{k}.{strand}.bw"
                     )
     return outputs
 
@@ -399,7 +399,7 @@ def mutation_track_targets(
     fmt = track_format_setting(config)
     emit_session = bool(_module(config, "mutation_tracks").get("emit_igv_session", True))
     if fmt in {"bigwig", "both"} and emit_session:
-        targets.append(f"{results_dir}/tracks/mutation_stratified/igv_session.xml")
+        targets.append(f"{results_dir}/tracks/mutation_stratified/bigwig/igv_session.xml")
     return targets
 
 

@@ -173,6 +173,7 @@ modules:
     enabled: true
     format: bigwig
     emit_igv_session: true
+    igv_genome: ""
     normalize: true
     use_exons_only: true
     spikein_prefix: ""
