@@ -20,10 +20,10 @@ rule extract_informative_3utr_mate:
     log:
         f"{RESULTS_DIR}/logs/nrseq/informative_3utr_mate.{{sample}}.log"
     threads:
-        int(resource_value(config, "samtools_filter", "threads", 4))
+        int(resource_value(config, "samtools_filter", "threads", 8))
     resources:
-        mem_mb=int(resource_value(config, "samtools_filter", "mem_mb", 4096)),
-        runtime_min=int(resource_value(config, "samtools_filter", "runtime_min", 60))
+        mem_mb=int(resource_value(config, "samtools_filter", "mem_mb", 64000)),
+        runtime_min=int(resource_value(config, "samtools_filter", "runtime_min", 240))
     conda:
         workflow_file("envs/samtools.yaml")
     params:
@@ -51,10 +51,11 @@ if three_prime_utr_mode(config) == "denovo":
             strand="plus|minus"
         log:
             f"{RESULTS_DIR}/logs/nrseq/bam_to_3pend_bg.{{sample}}.{{strand}}.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "nrseq_3utr", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 240))
         conda:
             workflow_file("envs/bedtools.yaml")
         params:
@@ -85,10 +86,11 @@ if three_prime_utr_mode(config) == "denovo":
             strand="plus|minus"
         log:
             f"{RESULTS_DIR}/logs/nrseq/merge_3pend_bg.{{strand}}.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "nrseq_3utr", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 240))
         conda:
             workflow_file("envs/bedtools.yaml")
         shell:
@@ -122,10 +124,11 @@ if three_prime_utr_mode(config) == "denovo":
             strand="plus|minus"
         log:
             f"{RESULTS_DIR}/logs/nrseq/cluster_PAS.{{strand}}.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "nrseq_3utr", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 240))
         conda:
             workflow_file("envs/bedtools.yaml")
         params:
@@ -153,10 +156,11 @@ if three_prime_utr_mode(config) == "denovo":
             strand="plus|minus"
         log:
             f"{RESULTS_DIR}/logs/nrseq/summarise_PAS.{{strand}}.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "nrseq_3utr", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 240))
         conda:
             workflow_file("envs/bedtools.yaml")
         shell:
@@ -182,10 +186,11 @@ if three_prime_utr_mode(config) == "denovo":
             gtf=f"{RESULTS_DIR}/reference/three_prime_utr/{GENOME_SLUG}.denovo_3utr.gtf"
         log:
             f"{RESULTS_DIR}/logs/nrseq/make_threepUTR_gtf.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "nrseq_3utr", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 240))
         conda:
             workflow_file("envs/nrseq_3utr.yaml")
         params:
@@ -211,10 +216,11 @@ else:
             gtf=f"{RESULTS_DIR}/reference/three_prime_utr/{GENOME_SLUG}.annotated_3utr.gtf"
         log:
             f"{RESULTS_DIR}/logs/nrseq/annotate_threepUTR_gtf.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "nrseq_3utr", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "nrseq_3utr", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "nrseq_3utr", "runtime_min", 240))
         conda:
             workflow_file("envs/nrseq_3utr.yaml")
         params:

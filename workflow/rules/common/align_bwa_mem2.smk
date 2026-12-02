@@ -14,9 +14,9 @@ rule bwa_mem2_align:
     log:
         f"{RESULTS_DIR}/logs/bwa_mem2/{{sample}}.log"
     threads:
-        int(resource_value(config, "bwa_mem2", "threads", 8))
+        int(resource_value(config, "bwa_mem2", "threads", 20))
     resources:
-        mem_mb=int(resource_value(config, "bwa_mem2", "mem_mb", 8192)),
+        mem_mb=int(resource_value(config, "bwa_mem2", "mem_mb", 64000)),
         runtime_min=int(resource_value(config, "bwa_mem2", "runtime_min", 240))
     conda:
         workflow_file("envs/bwa_mem2.yaml")

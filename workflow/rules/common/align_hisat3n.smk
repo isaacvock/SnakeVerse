@@ -16,10 +16,11 @@ if genome_gtf(config):
             ss=f"{RESULTS_DIR}/reference/hisat3n/{GENOME_SLUG}.splice_sites.ss"
         log:
             f"{RESULTS_DIR}/logs/hisat3n/splice_sites.{GENOME_SLUG}.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "hisat3n_splice_sites", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "hisat3n_splice_sites", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "hisat3n_splice_sites", "runtime_min", 30))
+            mem_mb=int(resource_value(config, "hisat3n_splice_sites", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "hisat3n_splice_sites", "runtime_min", 240))
         conda:
             workflow_file("envs/hisat3n.yaml")
         params:
@@ -49,10 +50,10 @@ rule hisat3n_align:
     log:
         f"{RESULTS_DIR}/logs/hisat3n/{{sample}}.log"
     threads:
-        int(resource_value(config, "hisat3n", "threads", 12))
+        int(resource_value(config, "hisat3n", "threads", 20))
     resources:
-        mem_mb=int(resource_value(config, "hisat3n", "mem_mb", 24000)),
-        runtime_min=int(resource_value(config, "hisat3n", "runtime_min", 360))
+        mem_mb=int(resource_value(config, "hisat3n", "mem_mb", 64000)),
+        runtime_min=int(resource_value(config, "hisat3n", "runtime_min", 240))
     conda:
         workflow_file("envs/hisat3n.yaml")
     params:

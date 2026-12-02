@@ -16,10 +16,10 @@ if needs_transcriptome_bam():
         log:
             f"{RESULTS_DIR}/logs/star/{{sample}}.log"
         threads:
-            int(resource_value(config, "star", "threads", 12))
+            int(resource_value(config, "star", "threads", 20))
         resources:
-            mem_mb=int(resource_value(config, "star", "mem_mb", 32000)),
-            runtime_min=int(resource_value(config, "star", "runtime_min", 360))
+            mem_mb=int(resource_value(config, "star", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "star", "runtime_min", 240))
         conda:
             workflow_file("envs/star.yaml")
         params:
@@ -57,10 +57,10 @@ else:
         log:
             f"{RESULTS_DIR}/logs/star/{{sample}}.log"
         threads:
-            int(resource_value(config, "star", "threads", 12))
+            int(resource_value(config, "star", "threads", 20))
         resources:
-            mem_mb=int(resource_value(config, "star", "mem_mb", 32000)),
-            runtime_min=int(resource_value(config, "star", "runtime_min", 360))
+            mem_mb=int(resource_value(config, "star", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "star", "runtime_min", 240))
         conda:
             workflow_file("envs/star.yaml")
         params:

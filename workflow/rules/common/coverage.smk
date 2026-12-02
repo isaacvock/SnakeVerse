@@ -19,10 +19,10 @@ if module_settings("coverage").get("strand_mode") == "separate":
         log:
             f"{RESULTS_DIR}/logs/deeptools/read_coverage.{{sample}}.{{strand}}.log"
         threads:
-            int(resource_value(config, "deeptools", "threads", 4))
+            int(resource_value(config, "deeptools", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "deeptools", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "deeptools", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "deeptools", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "deeptools", "runtime_min", 240))
         conda:
             workflow_file("envs/deeptools.yaml")
         params:
@@ -64,10 +64,10 @@ else:
         log:
             f"{RESULTS_DIR}/logs/deeptools/bamCoverage.{{sample}}.log"
         threads:
-            int(resource_value(config, "deeptools", "threads", 4))
+            int(resource_value(config, "deeptools", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "deeptools", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "deeptools", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "deeptools", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "deeptools", "runtime_min", 240))
         conda:
             workflow_file("envs/deeptools.yaml")
         params:

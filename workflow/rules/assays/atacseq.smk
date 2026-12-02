@@ -66,10 +66,10 @@ rule macs3_callpeak:
     log:
         f"{RESULTS_DIR}/logs/macs3/{{sample}}.log"
     threads:
-        int(resource_value(config, "macs3", "threads", 1))
+        int(resource_value(config, "macs3", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "macs3", "mem_mb", 4096)),
-        runtime_min=int(resource_value(config, "macs3", "runtime_min", 120))
+        mem_mb=int(resource_value(config, "macs3", "mem_mb", 64000)),
+        runtime_min=int(resource_value(config, "macs3", "runtime_min", 240))
     conda:
         workflow_file("envs/macs3.yaml")
     params:
@@ -105,10 +105,10 @@ rule atac_frip:
     log:
         f"{RESULTS_DIR}/logs/atac/frip.{{sample}}.log"
     threads:
-        int(resource_value(config, "atac_frip", "threads", 1))
+        int(resource_value(config, "atac_frip", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "atac_frip", "mem_mb", 1024)),
-        runtime_min=int(resource_value(config, "atac_frip", "runtime_min", 30))
+        mem_mb=int(resource_value(config, "atac_frip", "mem_mb", 8000)),
+        runtime_min=int(resource_value(config, "atac_frip", "runtime_min", 240))
     conda:
         workflow_file("envs/bedtools.yaml")
     shell:
@@ -134,10 +134,10 @@ rule atac_library_complexity:
     log:
         f"{RESULTS_DIR}/logs/atac/library_complexity.{{sample}}.log"
     threads:
-        int(resource_value(config, "atac_library_complexity", "threads", 1))
+        int(resource_value(config, "atac_library_complexity", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "atac_library_complexity", "mem_mb", 1024)),
-        runtime_min=int(resource_value(config, "atac_library_complexity", "runtime_min", 30))
+        mem_mb=int(resource_value(config, "atac_library_complexity", "mem_mb", 64000)),
+        runtime_min=int(resource_value(config, "atac_library_complexity", "runtime_min", 240))
     conda:
         workflow_file("envs/samtools.yaml")
     shell:
@@ -175,10 +175,10 @@ rule atac_fragment_lengths:
     log:
         f"{RESULTS_DIR}/logs/atac/fragment_lengths.{{sample}}.log"
     threads:
-        int(resource_value(config, "atac_fragment_lengths", "threads", 1))
+        int(resource_value(config, "atac_fragment_lengths", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "atac_fragment_lengths", "mem_mb", 1024)),
-        runtime_min=int(resource_value(config, "atac_fragment_lengths", "runtime_min", 30))
+        mem_mb=int(resource_value(config, "atac_fragment_lengths", "mem_mb", 8000)),
+        runtime_min=int(resource_value(config, "atac_fragment_lengths", "runtime_min", 240))
     conda:
         workflow_file("envs/samtools.yaml")
     shell:
@@ -200,10 +200,10 @@ rule atac_tss_enrichment:
     log:
         f"{RESULTS_DIR}/logs/atac/tss_enrichment.{{sample}}.log"
     threads:
-        int(resource_value(config, "atac_tss_enrichment", "threads", 1))
+        int(resource_value(config, "atac_tss_enrichment", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "atac_tss_enrichment", "mem_mb", 1024)),
-        runtime_min=int(resource_value(config, "atac_tss_enrichment", "runtime_min", 30))
+        mem_mb=int(resource_value(config, "atac_tss_enrichment", "mem_mb", 8000)),
+        runtime_min=int(resource_value(config, "atac_tss_enrichment", "runtime_min", 240))
     conda:
         workflow_file("envs/bedtools.yaml")
     params:

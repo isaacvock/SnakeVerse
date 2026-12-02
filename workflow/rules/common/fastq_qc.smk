@@ -12,10 +12,10 @@ rule fastqc:
     log:
         f"{RESULTS_DIR}/logs/fastqc/{{unit}}.{{read}}.log"
     threads:
-        int(resource_value(config, "fastqc", "threads", 1))
+        int(resource_value(config, "fastqc", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "fastqc", "mem_mb", 1024)),
-        runtime_min=int(resource_value(config, "fastqc", "runtime_min", 30))
+        mem_mb=int(resource_value(config, "fastqc", "mem_mb", 8000)),
+        runtime_min=int(resource_value(config, "fastqc", "runtime_min", 240))
     conda:
         workflow_file("envs/fastqc.yaml")
     params:

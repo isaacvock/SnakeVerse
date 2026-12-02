@@ -26,10 +26,10 @@ if (
         log:
             f"{RESULTS_DIR}/logs/umi_tools/filter_transcriptome_bam.{{sample}}.log"
         threads:
-            int(resource_value(config, "samtools_filter", "threads", 4))
+            int(resource_value(config, "samtools_filter", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "samtools_filter", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "samtools_filter", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "samtools_filter", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "samtools_filter", "runtime_min", 240))
         conda:
             workflow_file("envs/samtools.yaml")
         shell:
@@ -57,10 +57,10 @@ rule featurecounts:
     log:
         f"{RESULTS_DIR}/logs/featurecounts/gene_counts.log"
     threads:
-        int(resource_value(config, "featurecounts", "threads", 8))
+        int(resource_value(config, "featurecounts", "threads", 20))
     resources:
-        mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 8192)),
-        runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 180))
+        mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 64000)),
+        runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 240))
     conda:
         workflow_file("envs/subread.yaml")
     params:
@@ -85,10 +85,10 @@ rule featurecounts_exon_strict:
     log:
         f"{RESULTS_DIR}/logs/featurecounts/exon_strict_counts.log"
     threads:
-        int(resource_value(config, "featurecounts", "threads", 8))
+        int(resource_value(config, "featurecounts", "threads", 20))
     resources:
-        mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 8192)),
-        runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 180))
+        mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 64000)),
+        runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 240))
     conda:
         workflow_file("envs/subread.yaml")
     params:
@@ -114,6 +114,10 @@ rule gene_regions_saf:
         saf=f"{RESULTS_DIR}/reference/annotation/{GENOME_SLUG}.gene_regions.saf"
     log:
         f"{RESULTS_DIR}/logs/featurecounts/gene_regions_saf.log"
+    threads: 2
+    resources:
+        mem_mb=8000,
+        runtime_min=240
     conda:
         workflow_file("envs/subread.yaml")
     params:
@@ -133,10 +137,10 @@ rule featurecounts_full_gene:
     log:
         f"{RESULTS_DIR}/logs/featurecounts/full_gene_counts.log"
     threads:
-        int(resource_value(config, "featurecounts", "threads", 8))
+        int(resource_value(config, "featurecounts", "threads", 20))
     resources:
-        mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 8192)),
-        runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 180))
+        mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 64000)),
+        runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 240))
     conda:
         workflow_file("envs/subread.yaml")
     params:
@@ -164,6 +168,10 @@ if salmon_quant_enabled():
             fasta=f"{RESULTS_DIR}/reference/salmon/{GENOME_SLUG}.transcripts.fa"
         log:
             f"{RESULTS_DIR}/logs/salmon/build_transcripts.log"
+        threads: 2
+        resources:
+            mem_mb=8000,
+            runtime_min=240
         conda:
             workflow_file("envs/salmon.yaml")
         shell:
@@ -184,10 +192,10 @@ if salmon_quant_enabled():
             log:
                 f"{RESULTS_DIR}/logs/salmon/{{sample}}.log"
             threads:
-                int(resource_value(config, "salmon", "threads", 8))
+                int(resource_value(config, "salmon", "threads", 20))
             resources:
-                mem_mb=int(resource_value(config, "salmon", "mem_mb", 8192)),
-                runtime_min=int(resource_value(config, "salmon", "runtime_min", 180))
+                mem_mb=int(resource_value(config, "salmon", "mem_mb", 64000)),
+                runtime_min=int(resource_value(config, "salmon", "runtime_min", 240))
             conda:
                 workflow_file("envs/salmon.yaml")
             params:
@@ -212,10 +220,10 @@ if salmon_quant_enabled():
             log:
                 f"{RESULTS_DIR}/logs/salmon/{{sample}}.log"
             threads:
-                int(resource_value(config, "salmon", "threads", 8))
+                int(resource_value(config, "salmon", "threads", 20))
             resources:
-                mem_mb=int(resource_value(config, "salmon", "mem_mb", 8192)),
-                runtime_min=int(resource_value(config, "salmon", "runtime_min", 180))
+                mem_mb=int(resource_value(config, "salmon", "mem_mb", 64000)),
+                runtime_min=int(resource_value(config, "salmon", "runtime_min", 240))
             conda:
                 workflow_file("envs/salmon.yaml")
             params:
@@ -240,10 +248,10 @@ if rsem_quant_enabled():
         log:
             f"{RESULTS_DIR}/logs/rsem/build_reference.log"
         threads:
-            int(resource_value(config, "rsem_prepare_reference", "threads", 4))
+            int(resource_value(config, "rsem_prepare_reference", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "rsem_prepare_reference", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "rsem_prepare_reference", "runtime_min", 180))
+            mem_mb=int(resource_value(config, "rsem_prepare_reference", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "rsem_prepare_reference", "runtime_min", 240))
         conda:
             workflow_file("envs/rsem.yaml")
         params:
@@ -290,10 +298,10 @@ if rsem_quant_enabled():
         log:
             f"{RESULTS_DIR}/logs/rsem/{{sample}}.log"
         threads:
-            int(resource_value(config, "rsem", "threads", 8))
+            int(resource_value(config, "rsem", "threads", 20))
         resources:
-            mem_mb=int(resource_value(config, "rsem", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "rsem", "runtime_min", 180))
+            mem_mb=int(resource_value(config, "rsem", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "rsem", "runtime_min", 240))
         conda:
             workflow_file("envs/rsem.yaml")
         params:

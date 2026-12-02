@@ -12,8 +12,8 @@ rule bwa_mem2_index:
     threads:
         int(resource_value(config, "bwa_mem2_index", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "bwa_mem2_index", "mem_mb", 4096)),
-        runtime_min=int(resource_value(config, "bwa_mem2_index", "runtime_min", 120))
+        mem_mb=int(resource_value(config, "bwa_mem2_index", "mem_mb", 64000)),
+        runtime_min=int(resource_value(config, "bwa_mem2_index", "runtime_min", 240))
     conda:
         workflow_file("envs/bwa_mem2.yaml")
     params:

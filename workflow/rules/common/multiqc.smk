@@ -9,10 +9,10 @@ rule multiqc:
     log:
         f"{RESULTS_DIR}/logs/multiqc.log"
     threads:
-        int(resource_value(config, "multiqc", "threads", 1))
+        int(resource_value(config, "multiqc", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "multiqc", "mem_mb", 2048)),
-        runtime_min=int(resource_value(config, "multiqc", "runtime_min", 60))
+        mem_mb=int(resource_value(config, "multiqc", "mem_mb", 8000)),
+        runtime_min=int(resource_value(config, "multiqc", "runtime_min", 240))
     conda:
         workflow_file("envs/multiqc.yaml")
     params:

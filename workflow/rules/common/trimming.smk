@@ -19,10 +19,10 @@ if TRIMMING_TOOL == "fastp":
         log:
             f"{RESULTS_DIR}/logs/fastp/{{unit}}.log"
         threads:
-            int(resource_value(config, "fastp", "threads", 4))
+            int(resource_value(config, "fastp", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "fastp", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "fastp", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "fastp", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "fastp", "runtime_min", 240))
         conda:
             workflow_file("envs/fastp.yaml")
         params:
@@ -81,10 +81,10 @@ elif TRIMMING_TOOL == "cutadapt":
         log:
             f"{RESULTS_DIR}/logs/cutadapt/{{unit}}.log"
         threads:
-            int(resource_value(config, "cutadapt", "threads", 4))
+            int(resource_value(config, "cutadapt", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "cutadapt", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "cutadapt", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "cutadapt", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "cutadapt", "runtime_min", 240))
         conda:
             workflow_file("envs/cutadapt.yaml")
         params:

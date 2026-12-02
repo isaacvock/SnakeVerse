@@ -23,10 +23,11 @@ if bool(_ANOMALY_SAMPLES) or module_enabled("editing_tracks"):
             fai=f"{RESULTS_DIR}/reference/fasta/{GENOME_SLUG}.fa.fai"
         log:
             f"{RESULTS_DIR}/logs/samtools/faidx.{GENOME_SLUG}.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "samtools_faidx", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "samtools_faidx", "mem_mb", 2048)),
-            runtime_min=int(resource_value(config, "samtools_faidx", "runtime_min", 30))
+            mem_mb=int(resource_value(config, "samtools_faidx", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "samtools_faidx", "runtime_min", 240))
         conda:
             workflow_file("envs/samtools.yaml")
         shell:
@@ -56,10 +57,10 @@ if module_enabled("anomaly_calling"):
             log:
                 f"{RESULTS_DIR}/logs/mutational_profiling/call_anomalies.log"
             threads:
-                int(resource_value(config, "anomaly_calling", "threads", 4))
+                int(resource_value(config, "anomaly_calling", "threads", 8))
             resources:
-                mem_mb=int(resource_value(config, "anomaly_calling", "mem_mb", 8192)),
-                runtime_min=int(resource_value(config, "anomaly_calling", "runtime_min", 180))
+                mem_mb=int(resource_value(config, "anomaly_calling", "mem_mb", 64000)),
+                runtime_min=int(resource_value(config, "anomaly_calling", "runtime_min", 240))
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
             params:
@@ -85,10 +86,10 @@ if module_enabled("anomaly_calling"):
                 tsv=f"{RESULTS_DIR}/mutations/anomalies/anomalies.tsv"
             log:
                 f"{RESULTS_DIR}/logs/mutational_profiling/call_anomalies.log"
-            threads: 1
+            threads: 2
             resources:
-                mem_mb=int(resource_value(config, "anomaly_calling", "mem_mb", 2048)),
-                runtime_min=int(resource_value(config, "anomaly_calling", "runtime_min", 30))
+                mem_mb=int(resource_value(config, "anomaly_calling", "mem_mb", 8000)),
+                runtime_min=int(resource_value(config, "anomaly_calling", "runtime_min", 240))
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
             params:
@@ -118,10 +119,10 @@ if (
         log:
             f"{RESULTS_DIR}/logs/mutational_profiling/qname_sort.{{sample}}.log"
         threads:
-            int(resource_value(config, "samtools_qname_sort", "threads", 4))
+            int(resource_value(config, "samtools_qname_sort", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "samtools_qname_sort", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "samtools_qname_sort", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "samtools_qname_sort", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "samtools_qname_sort", "runtime_min", 240))
         conda:
             workflow_file("envs/samtools.yaml")
         shell:
@@ -146,9 +147,9 @@ if module_enabled("mutation_counts"):
         log:
             f"{RESULTS_DIR}/logs/mutational_profiling/count_mutations.{{sample}}.log"
         threads:
-            int(resource_value(config, "mutation_counts", "threads", 4))
+            int(resource_value(config, "mutation_counts", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "mutation_counts", "mem_mb", 8192)),
+            mem_mb=int(resource_value(config, "mutation_counts", "mem_mb", 64000)),
             runtime_min=int(resource_value(config, "mutation_counts", "runtime_min", 240))
         conda:
             workflow_file("envs/mutational_profiling.yaml")
@@ -184,10 +185,11 @@ if module_enabled("editing_tracks"):
             sample="[^/]+"
         log:
             f"{RESULTS_DIR}/logs/mutational_profiling/editing_tracks.{{sample}}.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "editing_tracks", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "editing_tracks", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "editing_tracks", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "editing_tracks", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "editing_tracks", "runtime_min", 240))
         conda:
             workflow_file("envs/mutational_profiling.yaml")
         params:

@@ -34,10 +34,10 @@ if demultiplexing_active(config):
         log:
             f"{RESULTS_DIR}/logs/cutadapt/demultiplex.{{pool}}.log"
         threads:
-            int(resource_value(config, "cutadapt_demultiplex", "threads", 4))
+            int(resource_value(config, "cutadapt_demultiplex", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "cutadapt_demultiplex", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "cutadapt_demultiplex", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "cutadapt_demultiplex", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "cutadapt_demultiplex", "runtime_min", 240))
         conda:
             workflow_file("envs/cutadapt.yaml")
         params:
@@ -73,10 +73,10 @@ if demultiplexing_active(config):
             r2=temp(f"{RESULTS_DIR}/fastq/demultiplexed/{{unit}}_R2.fastq.gz")
         log:
             f"{RESULTS_DIR}/logs/cutadapt/merge.{{unit}}.log"
-        threads: 1
+        threads: 2
         resources:
-            mem_mb=int(resource_value(config, "cutadapt_demultiplex", "mem_mb", 2048)),
-            runtime_min=int(resource_value(config, "cutadapt_demultiplex", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "cutadapt_demultiplex", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "cutadapt_demultiplex", "runtime_min", 240))
         conda:
             workflow_file("envs/cutadapt.yaml")
         params:
@@ -115,10 +115,10 @@ if barcode_stamping_active(config, SAMPLES):
             r2=temp(f"{RESULTS_DIR}/fastq/barcode_stamped/{{unit}}_R2.fastq.gz")
         log:
             f"{RESULTS_DIR}/logs/cutadapt/stamp_barcode.{{unit}}.log"
-        threads: 1
+        threads: 2
         resources:
-            mem_mb=int(resource_value(config, "cutadapt_demultiplex", "mem_mb", 2048)),
-            runtime_min=int(resource_value(config, "cutadapt_demultiplex", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "cutadapt_demultiplex", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "cutadapt_demultiplex", "runtime_min", 240))
         conda:
             workflow_file("envs/cutadapt.yaml")
         params:
@@ -163,10 +163,11 @@ if umi_extraction_active(config):
                 else f"{RESULTS_DIR}/fastq/umi_extracted/{{unit}}_R2.fastq.gz"
         log:
             f"{RESULTS_DIR}/logs/umi_tools/extract.{{unit}}.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "umi_tools_extract", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "umi_tools_extract", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "umi_tools_extract", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "umi_tools_extract", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "umi_tools_extract", "runtime_min", 240))
         conda:
             workflow_file("envs/umi_tools.yaml")
         params:

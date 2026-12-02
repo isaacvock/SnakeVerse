@@ -11,10 +11,10 @@ rule stage_aligned_bam:
     log:
         f"{RESULTS_DIR}/logs/samtools/stage_aligned_bam.{{sample}}.log"
     threads:
-        int(resource_value(config, "samtools_sort", "threads", 4))
+        int(resource_value(config, "samtools_sort", "threads", 8))
     resources:
-        mem_mb=int(resource_value(config, "samtools_sort", "mem_mb", 8192)),
-        runtime_min=int(resource_value(config, "samtools_sort", "runtime_min", 120))
+        mem_mb=int(resource_value(config, "samtools_sort", "mem_mb", 64000)),
+        runtime_min=int(resource_value(config, "samtools_sort", "runtime_min", 240))
     conda:
         workflow_file("envs/samtools.yaml")
     shell:

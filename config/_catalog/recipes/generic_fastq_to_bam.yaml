@@ -57,12 +57,18 @@ modules:
     enabled: true
 
 resources:
-  fastqc: {threads: 1, mem_mb: 1024, runtime_min: 30}
-  sra_tools: {threads: 4, mem_mb: 4096, runtime_min: 240}
-  fastp: {threads: 4, mem_mb: 4096, runtime_min: 120}
-  bowtie2: {threads: 8, mem_mb: 8192, runtime_min: 240}
-  bowtie2_index: {threads: 4, mem_mb: 8192, runtime_min: 240}
-  samtools_filter: {threads: 4, mem_mb: 4096, runtime_min: 120}
-  samtools_qc: {threads: 2, mem_mb: 2048, runtime_min: 60}
-  deeptools: {threads: 4, mem_mb: 4096, runtime_min: 120}
-  multiqc: {threads: 1, mem_mb: 2048, runtime_min: 60}
+  fastqc: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  sra_tools: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  fastp: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  cutadapt: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  bowtie2: {threads: 20, mem_mb: 64000, runtime_min: 240}
+  bowtie2_index: {threads: 20, mem_mb: 64000, runtime_min: 240}
+  bwa_mem2: {threads: 20, mem_mb: 64000, runtime_min: 240}
+  bwa_mem2_index: {threads: 2, mem_mb: 64000, runtime_min: 240}
+  star: {threads: 20, mem_mb: 64000, runtime_min: 240}
+  star_index: {threads: 20, mem_mb: 64000, runtime_min: 240}
+  samtools_markdup: {threads: 8, mem_mb: 64000, runtime_min: 240}
+  samtools_filter: {threads: 8, mem_mb: 64000, runtime_min: 240}
+  samtools_qc: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  deeptools: {threads: 8, mem_mb: 64000, runtime_min: 240}
+  multiqc: {threads: 2, mem_mb: 8000, runtime_min: 240}

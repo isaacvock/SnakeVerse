@@ -21,10 +21,11 @@ if nrseq_feature_enabled(config, "exonic_bins"):
             flat_gtf=f"{RESULTS_DIR}/reference/annotation/{GENOME_SLUG}.flat.gtf"
         log:
             f"{RESULTS_DIR}/logs/nrseq/flatten_annotation.{GENOME_SLUG}.log"
-        threads: 1
+        threads:
+            int(resource_value(config, "nrseq_flatten", "threads", 2))
         resources:
-            mem_mb=int(resource_value(config, "nrseq_flatten", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "nrseq_flatten", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "nrseq_flatten", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "nrseq_flatten", "runtime_min", 240))
         conda:
             workflow_file("envs/mutational_profiling.yaml")
         params:
@@ -51,10 +52,10 @@ if nrseq_needs_fc_genes(config):
         log:
             f"{RESULTS_DIR}/logs/nrseq/fc_genes.{{sample}}.log"
         threads:
-            int(resource_value(config, "featurecounts", "threads", 8))
+            int(resource_value(config, "featurecounts", "threads", 20))
         resources:
-            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 180))
+            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 240))
         conda:
             workflow_file("envs/subread.yaml")
         params:
@@ -87,10 +88,10 @@ if nrseq_needs_fc_exons(config):
         log:
             f"{RESULTS_DIR}/logs/nrseq/fc_exons.{{sample}}.log"
         threads:
-            int(resource_value(config, "featurecounts", "threads", 8))
+            int(resource_value(config, "featurecounts", "threads", 20))
         resources:
-            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 180))
+            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 240))
         conda:
             workflow_file("envs/subread.yaml")
         params:
@@ -122,10 +123,10 @@ if nrseq_feature_enabled(config, "transcripts"):
         log:
             f"{RESULTS_DIR}/logs/nrseq/fc_transcripts.{{sample}}.log"
         threads:
-            int(resource_value(config, "featurecounts", "threads", 8))
+            int(resource_value(config, "featurecounts", "threads", 20))
         resources:
-            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 180))
+            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 240))
         conda:
             workflow_file("envs/subread.yaml")
         params:
@@ -157,10 +158,10 @@ if nrseq_feature_enabled(config, "exonic_bins"):
         log:
             f"{RESULTS_DIR}/logs/nrseq/fc_exonbins.{{sample}}.log"
         threads:
-            int(resource_value(config, "featurecounts", "threads", 8))
+            int(resource_value(config, "featurecounts", "threads", 20))
         resources:
-            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 180))
+            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 240))
         conda:
             workflow_file("envs/subread.yaml")
         params:
@@ -196,10 +197,10 @@ if nrseq_feature_enabled(config, "three_prime_utr"):
         log:
             f"{RESULTS_DIR}/logs/nrseq/fc_3utr.{{sample}}.log"
         threads:
-            int(resource_value(config, "featurecounts", "threads", 8))
+            int(resource_value(config, "featurecounts", "threads", 20))
         resources:
-            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 180))
+            mem_mb=int(resource_value(config, "featurecounts", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "featurecounts", "runtime_min", 240))
         conda:
             workflow_file("envs/subread.yaml")
         params:
@@ -233,10 +234,10 @@ if nrseq_feature_enabled(config, "tec"):
             log:
                 f"{RESULTS_DIR}/logs/nrseq/tec.{{sample}}.log"
             threads:
-                int(resource_value(config, "nrseq_tec", "threads", 4))
+                int(resource_value(config, "nrseq_tec", "threads", 8))
             resources:
-                mem_mb=int(resource_value(config, "nrseq_tec", "mem_mb", 4096)),
-                runtime_min=int(resource_value(config, "nrseq_tec", "runtime_min", 120))
+                mem_mb=int(resource_value(config, "nrseq_tec", "mem_mb", 64000)),
+                runtime_min=int(resource_value(config, "nrseq_tec", "runtime_min", 240))
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
             params:
@@ -266,8 +267,8 @@ if nrseq_feature_enabled(config, "tec"):
             threads:
                 int(resource_value(config, "nrseq_tec", "threads", 8))
             resources:
-                mem_mb=int(resource_value(config, "nrseq_tec", "mem_mb", 8192)),
-                runtime_min=int(resource_value(config, "nrseq_tec", "runtime_min", 180))
+                mem_mb=int(resource_value(config, "nrseq_tec", "mem_mb", 64000)),
+                runtime_min=int(resource_value(config, "nrseq_tec", "runtime_min", 240))
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
             params:
@@ -299,10 +300,10 @@ if nrseq_feature_enabled(config, "junctions"):
         log:
             f"{RESULTS_DIR}/logs/nrseq/junctions.{{sample}}.log"
         threads:
-            int(resource_value(config, "nrseq_junctions", "threads", 4))
+            int(resource_value(config, "nrseq_junctions", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "nrseq_junctions", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "nrseq_junctions", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "nrseq_junctions", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "nrseq_junctions", "runtime_min", 240))
         conda:
             workflow_file("envs/mutational_profiling.yaml")
         params:

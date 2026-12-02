@@ -9,9 +9,9 @@ rule sra_fastq:
     log:
         f"{RESULTS_DIR}/logs/sra/{{unit}}.log"
     threads:
-        int(resource_value(config, "sra_tools", "threads", 4))
+        int(resource_value(config, "sra_tools", "threads", 8))
     resources:
-        mem_mb=int(resource_value(config, "sra_tools", "mem_mb", 4096)),
+        mem_mb=int(resource_value(config, "sra_tools", "mem_mb", 8000)),
         runtime_min=int(resource_value(config, "sra_tools", "runtime_min", 240))
     conda:
         workflow_file("envs/sra_tools.yaml")

@@ -174,22 +174,22 @@ modules:
     enabled: true
 
 resources:
-  fastqc: {threads: 1, mem_mb: 1024, runtime_min: 30}
-  sra_tools: {threads: 4, mem_mb: 4096, runtime_min: 240}
-  cutadapt: {threads: 4, mem_mb: 4096, runtime_min: 120}
-  star: {threads: 12, mem_mb: 32000, runtime_min: 360}
-  star_index: {threads: 8, mem_mb: 32000, runtime_min: 480}
-  samtools_filter: {threads: 4, mem_mb: 4096, runtime_min: 120}
-  samtools_qc: {threads: 2, mem_mb: 2048, runtime_min: 60}
-  samtools_faidx: {threads: 1, mem_mb: 2048, runtime_min: 30}
-  samtools_qname_sort: {threads: 4, mem_mb: 8192, runtime_min: 120}
-  anomaly_calling: {threads: 4, mem_mb: 8192, runtime_min: 180}
-  nrseq_3utr: {threads: 1, mem_mb: 8192, runtime_min: 120}
-  featurecounts: {threads: 8, mem_mb: 8192, runtime_min: 180}
-  read_mutation_counts: {threads: 8, mem_mb: 8192, runtime_min: 240}
-  nrseq_merge: {threads: 8, mem_mb: 12288, runtime_min: 240}
-  nrseq_concat: {threads: 4, mem_mb: 4096, runtime_min: 60}
-  nrseq_normalize: {threads: 1, mem_mb: 4096, runtime_min: 60}
-  mutation_tracks: {threads: 4, mem_mb: 8192, runtime_min: 120}
-  nrseq_qc: {threads: 4, mem_mb: 4096, runtime_min: 60}
-  multiqc: {threads: 1, mem_mb: 2048, runtime_min: 60}
+  fastqc: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  sra_tools: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  cutadapt: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  star: {threads: 20, mem_mb: 64000, runtime_min: 240}
+  star_index: {threads: 20, mem_mb: 64000, runtime_min: 240}
+  samtools_filter: {threads: 8, mem_mb: 64000, runtime_min: 240}
+  samtools_qc: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  samtools_faidx: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  samtools_qname_sort: {threads: 8, mem_mb: 64000, runtime_min: 240}
+  anomaly_calling: {threads: 8, mem_mb: 64000, runtime_min: 240}
+  nrseq_3utr: {threads: 2, mem_mb: 64000, runtime_min: 240}
+  featurecounts: {threads: 20, mem_mb: 64000, runtime_min: 240}
+  read_mutation_counts: {threads: 8, mem_mb: 64000, runtime_min: 240}
+  nrseq_merge: {threads: 8, mem_mb: 64000, runtime_min: 240}
+  nrseq_concat: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  nrseq_normalize: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  mutation_tracks: {threads: 8, mem_mb: 64000, runtime_min: 240}
+  nrseq_qc: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  multiqc: {threads: 2, mem_mb: 8000, runtime_min: 240}

@@ -10,9 +10,9 @@ rule star_index:
     log:
         f"{RESULTS_DIR}/logs/star/build_index.log"
     threads:
-        int(resource_value(config, "star_index", "threads", 4))
+        int(resource_value(config, "star_index", "threads", 20))
     resources:
-        mem_mb=int(resource_value(config, "star_index", "mem_mb", 16000)),
+        mem_mb=int(resource_value(config, "star_index", "mem_mb", 64000)),
         runtime_min=int(resource_value(config, "star_index", "runtime_min", 240))
     conda:
         workflow_file("envs/star.yaml")

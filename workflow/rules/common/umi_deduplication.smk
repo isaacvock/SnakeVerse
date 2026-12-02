@@ -13,10 +13,11 @@ rule tag_qname_umi:
         bai=f"{RESULTS_DIR}/bam/pre_dedup/{{sample}}.bam.bai"
     log:
         f"{RESULTS_DIR}/logs/umi_tools/tag.{{sample}}.log"
-    threads: 1
+    threads:
+        int(resource_value(config, "umi_tools_tag", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "umi_tools_tag", "mem_mb", 4096)),
-        runtime_min=int(resource_value(config, "umi_tools_tag", "runtime_min", 120))
+        mem_mb=int(resource_value(config, "umi_tools_tag", "mem_mb", 8000)),
+        runtime_min=int(resource_value(config, "umi_tools_tag", "runtime_min", 240))
     conda:
         workflow_file("envs/umi_tools.yaml")
     params:
@@ -46,9 +47,10 @@ rule umi_tools_dedup:
         per_position=f"{RESULTS_DIR}/qc/umi_tools/{{sample}}_per_umi_per_position.tsv"
     log:
         f"{RESULTS_DIR}/logs/umi_tools/dedup.{{sample}}.log"
-    threads: 1
+    threads:
+        int(resource_value(config, "umi_tools_dedup", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "umi_tools_dedup", "mem_mb", 8192)),
+        mem_mb=int(resource_value(config, "umi_tools_dedup", "mem_mb", 64000)),
         runtime_min=int(resource_value(config, "umi_tools_dedup", "runtime_min", 240))
     conda:
         workflow_file("envs/umi_tools.yaml")
@@ -86,8 +88,8 @@ rule samtools_prededup_qc:
     threads:
         int(resource_value(config, "samtools_qc", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "samtools_qc", "mem_mb", 2048)),
-        runtime_min=int(resource_value(config, "samtools_qc", "runtime_min", 60))
+        mem_mb=int(resource_value(config, "samtools_qc", "mem_mb", 8000)),
+        runtime_min=int(resource_value(config, "samtools_qc", "runtime_min", 240))
     conda:
         workflow_file("envs/samtools.yaml")
     shell:

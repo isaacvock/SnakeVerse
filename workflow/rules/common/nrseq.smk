@@ -36,7 +36,7 @@ if module_enabled("read_mutation_counts"):
             threads:
                 int(resource_value(config, "read_mutation_counts", "threads", 8))
             resources:
-                mem_mb=int(resource_value(config, "read_mutation_counts", "mem_mb", 8192)),
+                mem_mb=int(resource_value(config, "read_mutation_counts", "mem_mb", 64000)),
                 runtime_min=int(resource_value(config, "read_mutation_counts", "runtime_min", 240))
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
@@ -81,7 +81,7 @@ if module_enabled("read_mutation_counts"):
             threads:
                 int(resource_value(config, "read_mutation_counts", "threads", 8))
             resources:
-                mem_mb=int(resource_value(config, "read_mutation_counts", "mem_mb", 8192)),
+                mem_mb=int(resource_value(config, "read_mutation_counts", "mem_mb", 64000)),
                 runtime_min=int(resource_value(config, "read_mutation_counts", "runtime_min", 240))
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
@@ -126,7 +126,7 @@ if module_enabled("ezbakr_tables"):
             threads:
                 int(resource_value(config, "nrseq_merge", "threads", 8))
             resources:
-                mem_mb=int(resource_value(config, "nrseq_merge", "mem_mb", 12288)),
+                mem_mb=int(resource_value(config, "nrseq_merge", "mem_mb", 64000)),
                 runtime_min=int(resource_value(config, "nrseq_merge", "runtime_min", 240))
             conda:
                 workflow_file("envs/nrseq_merge.yaml")
@@ -161,7 +161,7 @@ if module_enabled("ezbakr_tables"):
             threads:
                 int(resource_value(config, "nrseq_merge", "threads", 8))
             resources:
-                mem_mb=int(resource_value(config, "nrseq_merge", "mem_mb", 12288)),
+                mem_mb=int(resource_value(config, "nrseq_merge", "mem_mb", 64000)),
                 runtime_min=int(resource_value(config, "nrseq_merge", "runtime_min", 240))
             conda:
                 workflow_file("envs/nrseq_merge.yaml")
@@ -191,10 +191,10 @@ if module_enabled("ezbakr_tables"):
             log:
                 f"{RESULTS_DIR}/logs/nrseq/concat_cB.log"
             threads:
-                int(resource_value(config, "nrseq_concat", "threads", 4))
+                int(resource_value(config, "nrseq_concat", "threads", 8))
             resources:
-                mem_mb=int(resource_value(config, "nrseq_concat", "mem_mb", 4096)),
-                runtime_min=int(resource_value(config, "nrseq_concat", "runtime_min", 60))
+                mem_mb=int(resource_value(config, "nrseq_concat", "mem_mb", 8000)),
+                runtime_min=int(resource_value(config, "nrseq_concat", "runtime_min", 240))
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
             params:
@@ -219,10 +219,10 @@ if module_enabled("ezbakr_tables"):
             log:
                 f"{RESULTS_DIR}/logs/nrseq/concat_cUP.log"
             threads:
-                int(resource_value(config, "nrseq_concat", "threads", 4))
+                int(resource_value(config, "nrseq_concat", "threads", 8))
             resources:
-                mem_mb=int(resource_value(config, "nrseq_concat", "mem_mb", 4096)),
-                runtime_min=int(resource_value(config, "nrseq_concat", "runtime_min", 60))
+                mem_mb=int(resource_value(config, "nrseq_concat", "mem_mb", 8000)),
+                runtime_min=int(resource_value(config, "nrseq_concat", "runtime_min", 240))
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
             params:
@@ -252,10 +252,10 @@ if module_enabled("site_mutation_counts"):
         log:
             f"{RESULTS_DIR}/logs/nrseq/site_mutation_counts.log"
         threads:
-            int(resource_value(config, "site_mutation_counts", "threads", 4))
+            int(resource_value(config, "site_mutation_counts", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "site_mutation_counts", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "site_mutation_counts", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "site_mutation_counts", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "site_mutation_counts", "runtime_min", 240))
         conda:
             workflow_file("envs/mutational_profiling.yaml")
         params:
@@ -297,10 +297,11 @@ if module_enabled("mutation_tracks"):
                 scale=f"{RESULTS_DIR}/tracks/mutation_stratified/scale_factors.tsv"
             log:
                 f"{RESULTS_DIR}/logs/nrseq/track_normalization.log"
-            threads: 1
+            threads:
+                int(resource_value(config, "nrseq_normalize", "threads", 2))
             resources:
-                mem_mb=int(resource_value(config, "nrseq_normalize", "mem_mb", 4096)),
-                runtime_min=int(resource_value(config, "nrseq_normalize", "runtime_min", 60))
+                mem_mb=int(resource_value(config, "nrseq_normalize", "mem_mb", 8000)),
+                runtime_min=int(resource_value(config, "nrseq_normalize", "runtime_min", 240))
             conda:
                 workflow_file("envs/nrseq_normalize.yaml")
             params:
@@ -335,10 +336,11 @@ if module_enabled("mutation_tracks"):
                 scale=f"{RESULTS_DIR}/tracks/mutation_stratified/scale_factors.tsv"
             log:
                 f"{RESULTS_DIR}/logs/nrseq/track_normalization.log"
-            threads: 1
+            threads:
+                int(resource_value(config, "nrseq_normalize", "threads", 2))
             resources:
-                mem_mb=1024,
-                runtime_min=10
+                mem_mb=int(resource_value(config, "nrseq_normalize", "mem_mb", 8000)),
+                runtime_min=int(resource_value(config, "nrseq_normalize", "runtime_min", 240))
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
             params:
@@ -365,10 +367,10 @@ if module_enabled("mutation_tracks"):
         log:
             f"{RESULTS_DIR}/logs/nrseq/mutation_tracks.{{sample}}.log"
         threads:
-            int(resource_value(config, "mutation_tracks", "threads", 4))
+            int(resource_value(config, "mutation_tracks", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "mutation_tracks", "mem_mb", 8192)),
-            runtime_min=int(resource_value(config, "mutation_tracks", "runtime_min", 120))
+            mem_mb=int(resource_value(config, "mutation_tracks", "mem_mb", 64000)),
+            runtime_min=int(resource_value(config, "mutation_tracks", "runtime_min", 240))
         conda:
             workflow_file("envs/mutational_profiling.yaml")
             if _TRACK_FMT == "bigwig"
@@ -417,10 +419,10 @@ if module_enabled("mutation_tracks"):
                 xml=f"{RESULTS_DIR}/tracks/mutation_stratified/igv_session.xml"
             log:
                 f"{RESULTS_DIR}/logs/nrseq/igv_session.log"
-            threads: 1
+            threads: 2
             resources:
-                mem_mb=1024,
-                runtime_min=15
+                mem_mb=8000,
+                runtime_min=240
             conda:
                 workflow_file("envs/mutational_profiling.yaml")
             params:
@@ -464,10 +466,10 @@ if module_enabled("multiqc") and module_enabled("read_mutation_counts"):
         log:
             f"{RESULTS_DIR}/logs/nrseq/nrseq_multiqc.log"
         threads:
-            int(resource_value(config, "nrseq_qc", "threads", 4))
+            int(resource_value(config, "nrseq_qc", "threads", 8))
         resources:
-            mem_mb=int(resource_value(config, "nrseq_qc", "mem_mb", 4096)),
-            runtime_min=int(resource_value(config, "nrseq_qc", "runtime_min", 60))
+            mem_mb=int(resource_value(config, "nrseq_qc", "mem_mb", 8000)),
+            runtime_min=int(resource_value(config, "nrseq_qc", "runtime_min", 240))
         conda:
             workflow_file("envs/mutational_profiling.yaml")
         params:

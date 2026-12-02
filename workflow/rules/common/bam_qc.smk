@@ -15,8 +15,8 @@ rule samtools_bam_qc:
     threads:
         int(resource_value(config, "samtools_qc", "threads", 2))
     resources:
-        mem_mb=int(resource_value(config, "samtools_qc", "mem_mb", 2048)),
-        runtime_min=int(resource_value(config, "samtools_qc", "runtime_min", 60))
+        mem_mb=int(resource_value(config, "samtools_qc", "mem_mb", 8000)),
+        runtime_min=int(resource_value(config, "samtools_qc", "runtime_min", 240))
     conda:
         workflow_file("envs/samtools.yaml")
     shell:
