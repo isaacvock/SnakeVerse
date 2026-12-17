@@ -85,11 +85,37 @@ def samples_by_library_type(
     return matched
 
 
+def _resolve_no_control_candidates(
+    settings: dict[str, Any], default_candidates: list[str], all_sids: list[str]
+) -> list[str]:
+    no_ctl = settings.get("no_control")
+    if not isinstance(no_ctl, dict):
+        return default_candidates
+    raw = no_ctl.get("samples")
+    if not raw:
+        return default_candidates
+    if isinstance(raw, str):
+        parsed = [s.strip() for s in raw.split(",") if s.strip()]
+    elif isinstance(raw, (list, tuple)):
+        parsed = [str(s).strip() for s in raw if str(s).strip()]
+    else:
+        return default_candidates
+    if not parsed:
+        return default_candidates
+    known = set(all_sids)
+    deduped: list[str] = []
+    for sid in parsed:
+        if sid in known and sid not in deduped:
+            deduped.append(sid)
+    return deduped
+
+
 def anomaly_calling_selection(
     config: dict[str, Any], samples: list[dict[str, str]]
 ) -> tuple[list[str], bool]:
     """Return `(selected_sample_ids, use_target_thresholds)` for anomaly calling."""
-    mode = str(_module(config, "anomaly_calling").get("mode", "auto")).strip().lower()
+    settings = _module(config, "anomaly_calling")
+    mode = str(settings.get("mode", "auto")).strip().lower()
     controls = samples_by_library_type(samples, "negative_control")
     treated = samples_by_library_type(samples, "treated")
     all_sids = sample_ids(samples)
@@ -97,13 +123,13 @@ def anomaly_calling_selection(
     if mode == "auto":
         if controls:
             return controls, False
-        return treated, True
+        return _resolve_no_control_candidates(settings, treated, all_sids), True
     if mode in {"controls", "controls_only"}:
         return controls, False
     if mode == "treated":
-        return treated, True
+        return _resolve_no_control_candidates(settings, treated, all_sids), True
     if mode == "all_samples":
-        return all_sids, True
+        return _resolve_no_control_candidates(settings, all_sids, all_sids), True
     raise ValueError(
         f"Unsupported modules.anomaly_calling.mode '{mode}'; "
         f"expected one of {', '.join(sorted(ANOMALY_MODES))}"

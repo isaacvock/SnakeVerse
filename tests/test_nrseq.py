@@ -428,6 +428,22 @@ def test_nrseq_validation_and_helper_semantics(tmp_path: Path) -> None:
     assert "--max-samples 2" in rendered_nc
     assert "--sample-strategy depth" in rendered_nc
 
+    # Explicit no_control.samples narrows candidate treated samples (e.g. multi-cell-line runs)
+    multi_treated = [
+        make_nrseq_sample("CL1_1", "treated"),
+        make_nrseq_sample("CL1_2", "treated"),
+        make_nrseq_sample("CL2_1", "treated"),
+        make_nrseq_sample("CL2_2", "treated"),
+    ]
+    explicit_nc = deepcopy(auto_nc)
+    explicit_nc["modules"]["anomaly_calling"]["no_control"]["samples"] = [
+        "CL1_1",
+        "CL2_2",
+    ]
+    sel_exp, uses_t_exp = anomaly_calling_selection(explicit_nc, multi_treated)
+    assert sel_exp == ["CL1_1", "CL2_2"]
+    assert uses_t_exp is True
+
     # Sample loading in aligned_bam mode
     bam_tsv = tmp_path / "from_bam.tsv"
     bam_tsv.write_text(
