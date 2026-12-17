@@ -287,7 +287,9 @@ if rsem_quant_enabled():
     if rsem_result_enabled("gene_results"):
         _RSEM_OUTS["genes"] = f"{RESULTS_DIR}/counts/rsem/{{sample}}/{{sample}}.genes.results"
     if rsem_transcript_bam_needed():
-        _RSEM_OUTS["transcript_bam"] = f"{RESULTS_DIR}/counts/rsem/{{sample}}/{{sample}}.transcript.bam"
+        _RSEM_OUTS["transcript_bam"] = temp(
+            f"{RESULTS_DIR}/counts/rsem/{{sample}}/{{sample}}.transcript.bam"
+        )
 
     rule rsem_quant:
         input:
@@ -309,12 +311,22 @@ if rsem_quant_enabled():
             output_prefix=lambda wildcards: f"{RESULTS_DIR}/counts/rsem/{wildcards.sample}/{wildcards.sample}",
             paired=lambda wildcards: "--paired-end" if processed_sample_layout(config, SAMPLES, wildcards.sample) == "paired" else "",
             strandedness=lambda wildcards: rsem_strandedness_arg(SAMPLES, wildcards.sample),
+            no_bam=lambda wildcards: (
+                "--no-bam-output"
+                if (
+                    not rsem_transcript_bam_needed()
+                    and "--no-bam-output" not in render_tool_params(config, "rsem", section="quant").split()
+                    and "--no-bam-output" not in tool_extra(config, "rsem", section="quant").split()
+                    and "--output-genome-bam" not in tool_extra(config, "rsem", section="quant").split()
+                )
+                else ""
+            ),
             rendered=lambda wildcards: render_tool_params(config, "rsem", section="quant"),
             extra=lambda wildcards: tool_extra(config, "rsem", section="quant")
         shell:
             """
             mkdir -p $(dirname {params.output_prefix}) $(dirname {log})
-            rsem-calculate-expression --alignments {params.paired} {params.strandedness} -p {threads} \
+            rsem-calculate-expression --alignments {params.paired} {params.strandedness} {params.no_bam} -p {threads} \
                 {params.rendered} {params.extra} {input.bam} \
                 {params.reference_prefix} {params.output_prefix} > {log} 2>&1
             """

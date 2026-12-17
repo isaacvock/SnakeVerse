@@ -4,6 +4,8 @@ from samples import star_reads_arg
 
 
 if needs_transcriptome_bam():
+    _STAR_TX_OUT = f"{RESULTS_DIR}/bam/transcriptome/{{sample}}.bam"
+
     rule star_align:
         input:
             index=lambda wildcards: aligner_index_inputs(config, RESULTS_DIR, "star"),
@@ -12,7 +14,11 @@ if needs_transcriptome_bam():
         output:
             bam=f"{RESULTS_DIR}/bam/raw/{{sample}}.bam",
             bai=f"{RESULTS_DIR}/bam/raw/{{sample}}.bam.bai",
-            transcriptome=f"{RESULTS_DIR}/bam/transcriptome/{{sample}}.bam"
+            transcriptome=(
+                _STAR_TX_OUT
+                if bool(module_settings("alignment").get("transcriptome_bam", False))
+                else temp(_STAR_TX_OUT)
+            )
         log:
             f"{RESULTS_DIR}/logs/star/{{sample}}.log"
         threads:
