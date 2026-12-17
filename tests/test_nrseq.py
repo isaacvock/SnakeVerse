@@ -661,6 +661,7 @@ def test_nrseq_scripts_end_to_end(tmp_path: Path) -> None:
             "TC",
             "--genome-id",
             "/oak/stanford/refs/hg38/hg38.fa",
+            "--igv-genome",
         ],
         check=True,
     )

@@ -441,14 +441,28 @@ if module_enabled("mutation_tracks"):
                 mut_types=lambda wildcards: ",".join(
                     parse_configured_mut_types(config, "read_mutation_counts")
                 ),
-                genome_id=lambda wildcards: str(
-                    (config.get("reference") or {}).get("genome_build")
-                    or (config.get("reference") or {}).get("name")
-                    or (config.get("reference") or {}).get("fasta")
-                    or GENOME_SLUG
+                genome_arg=lambda wildcards: (
+                    f"--genome-id {shlex.quote(val)}"
+                    if (
+                        val := str(
+                            (config.get("reference") or {}).get("genome_build")
+                            or (config.get("reference") or {}).get("name")
+                            or (config.get("reference") or {}).get("fasta")
+                            or GENOME_SLUG
+                            or ""
+                        ).strip()
+                    )
+                    else ""
                 ),
-                igv_genome=lambda wildcards: str(
-                    module_settings("mutation_tracks").get("igv_genome", "") or ""
+                igv_genome_arg=lambda wildcards: (
+                    f"--igv-genome {shlex.quote(val)}"
+                    if (
+                        val := str(
+                            module_settings("mutation_tracks").get("igv_genome", "")
+                            or ""
+                        ).strip()
+                    )
+                    else ""
                 ),
                 script=lambda wildcards: workflow_file("scripts/build_mutation_tracks.py")
             shell:
@@ -459,8 +473,8 @@ if module_enabled("mutation_tracks"):
                     --write-igv-session {output.xml:q} \
                     --samples {params.samples:q} \
                     --mut-types {params.mut_types:q} \
-                    --genome-id {params.genome_id:q} \
-                    --igv-genome {params.igv_genome:q} > {log:q} 2>&1
+                    {params.genome_arg} \
+                    {params.igv_genome_arg} > {log:q} 2>&1
                 """
 
 
