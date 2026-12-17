@@ -96,7 +96,7 @@ jobs:
           sample = [{"sample_id": "s1", "unit_id": "u1", "strandedness": "reverse"}]
           assert rsem_strandedness_arg(sample, "s1") == "--strandedness reverse"
           PY
-          pytest -q tests/test_eclip.py tests/test_mutational_profiling.py tests/test_nrseq.py
+          pytest -q tests/test_eclip.py tests/test_mutational_profiling.py tests/test_nrseq.py tests/test_ngsflow_self_contained.py
 
       - name: Generate CLIP, mutational profiling, and NR-seq fixtures
         run: |
@@ -224,6 +224,10 @@ jobs:
             --run-name smoke-nrseq-bam
           test -f config/tools/hisat3n.yaml
           test -f config/tools/umi_tools.yaml
+          if python config/bin/ngsflow.py validate 2>val-err.txt; then
+            echo "Expected validation failure on blank template paths" && exit 1
+          fi
+          ! grep -qE "ImportError|ModuleNotFoundError|workflow/lib" val-err.txt
 
       - name: Snakemake lint
         run: |
