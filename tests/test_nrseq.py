@@ -793,3 +793,161 @@ def test_nrseq_scripts_end_to_end(tmp_path: Path) -> None:
     with gzip.open(junc_gz, "rt", encoding="utf-8") as fh:
         j_rows = {r["qname"]: (r["junction_start"], r["junction_end"]) for r in csv.DictReader(fh)}
     assert j_rows["frag2"] == ("31", "50")
+
+
+def test_parallel_tec_and_streaming_multi_mut_tracks(tmp_path: Path) -> None:
+    import build_mutation_tracks as bt_mod
+    import genome_tec_assignment as gtec_mod
+    import transcript_assignment as tx_mod
+
+    # 1) Verify 256-entry SAM flag LUT parity across all strandedness modes
+    for strand in ("reverse", "forward", "unstranded"):
+        lut = tx_mod.build_flag_lut(strand)
+        for flag in range(256):
+            seg = pysam.AlignedSegment()
+            seg.flag = flag
+            if flag & 0x4:
+                assert lut[flag] == 0
+            else:
+                expected = (
+                    1 if tx_mod.is_sense_transcriptome_alignment(seg, strand) else -1
+                )
+                assert lut[flag] == expected
+
+    # 2) Parallel vs single-thread parity on RSEM (ZW-filtered) & STAR transcriptome BAMs
+    tx_refs = [f"ENST{i:08d}" for i in range(1, 17)]
+    header = {
+        "HD": {"VN": "1.6", "SO": "unsorted"},
+        "SQ": [{"SN": name, "LN": 2000} for name in tx_refs],
+    }
+    rsem_bam = tmp_path / "rsem_tx.bam"
+    star_bam = tmp_path / "star_tx.bam"
+    seq = "A" * 80
+    quals = pysam.qualitystring_to_array("I" * 80)
+
+    with pysam.AlignmentFile(rsem_bam, "wb", header=header) as r_out, pysam.AlignmentFile(
+        star_bam, "wb", header=header
+    ) as s_out:
+        for idx in range(600):
+            qname = f"frag_{idx:05d}"
+            tids = [idx % 12, (idx % 12) + 1, (idx % 12) + 2]
+            zws = [0.7, 0.0, 0.3]
+            f1, f2 = (99, 147) if (idx % 10 == 9) else (83, 163)
+            for tid, zw in zip(tids, zws):
+                for flg, pos in ((f1, 40), (f2, 120)):
+                    seg = pysam.AlignedSegment(r_out.header)
+                    seg.query_name = qname
+                    seg.query_sequence = seq
+                    seg.flag = flg
+                    seg.reference_id = tid
+                    seg.reference_start = pos
+                    seg.mapping_quality = 255
+                    seg.cigar = ((0, 80),)
+                    seg.next_reference_id = tid
+                    seg.next_reference_start = 120 if pos == 40 else 40
+                    seg.template_length = 160 if pos == 40 else -160
+                    seg.query_qualities = quals
+                    s_out.write(seg)
+                    seg.set_tag("ZW", float(zw), value_type="f")
+                    r_out.write(seg)
+
+    for label, b_path, expect_iso_count in (
+        ("rsem", rsem_bam, 2),
+        ("star", star_bam, 3),
+    ):
+        out_t1 = tmp_path / f"{label}_t1.csv"
+        out_t4 = tmp_path / f"{label}_t4.csv"
+        tx_mod.run_transcript_assignment(
+            str(b_path), str(out_t1), strandedness="reverse", threads=1
+        )
+        tx_mod.run_transcript_assignment(
+            str(b_path),
+            str(out_t4),
+            strandedness="reverse",
+            threads=4,
+            min_parallel_bytes=1,
+        )
+        txt1 = out_t1.read_text(encoding="utf-8")
+        assert txt1 == out_t4.read_text(encoding="utf-8")
+        rows = list(csv.DictReader(txt1.splitlines()))
+        assert len(rows) == 540
+        assert len(rows[0]["bamfile_transcripts"].split("+")) == expect_iso_count
+
+    # 3) Multi-worker genome_tec_assignment parity
+    gtf_p = tmp_path / "mini.gtf"
+    gtf_p.write_text(
+        'chr1\tsrc\tgene\t101\t900\t.\t+\t.\tgene_id "G1";\n'
+        'chr1\tsrc\texon\t101\t300\t.\t+\t.\tgene_id "G1"; transcript_id "TX_A";\n'
+        'chr1\tsrc\texon\t501\t900\t.\t+\t.\tgene_id "G1"; transcript_id "TX_A";\n'
+        'chr1\tsrc\texon\t101\t900\t.\t+\t.\tgene_id "G1"; transcript_id "TX_B";\n',
+        encoding="utf-8",
+    )
+    g_bam = tmp_path / "genome.qname.bam"
+    g_hdr = {"HD": {"VN": "1.6", "SO": "queryname"}, "SQ": [{"SN": "chr1", "LN": 5000}]}
+    with pysam.AlignmentFile(g_bam, "wb", header=g_hdr) as gout:
+        for idx in range(400):
+            seg = pysam.AlignedSegment(gout.header)
+            seg.query_name = f"gf_{idx:04d}"
+            seg.query_sequence = seq
+            seg.flag = 16
+            seg.reference_id = 0
+            seg.mapping_quality = 255
+            seg.query_qualities = quals
+            if idx % 2 == 0:
+                seg.reference_start = 150
+                seg.cigar = ((0, 80),)
+            else:
+                seg.reference_start = 260
+                seg.cigar = ((0, 40), (3, 200), (0, 40))
+            gout.write(seg)
+
+    g_t1 = tmp_path / "g_t1.csv"
+    g_t4 = tmp_path / "g_t4.csv"
+    gtec_mod.run_genome_tec_assignment(
+        str(g_bam), str(gtf_p), str(g_t1), strandedness="reverse", threads=1
+    )
+    gtec_mod.run_genome_tec_assignment(
+        str(g_bam),
+        str(gtf_p),
+        str(g_t4),
+        strandedness="reverse",
+        threads=4,
+        min_parallel_bytes=1,
+    )
+    assert g_t1.read_text(encoding="utf-8") == g_t4.read_text(encoding="utf-8")
+
+    # 4) Streaming multi-mutation (TC,GA) BigWig builder with skipped qnames
+    counts_multi = tmp_path / "multi_counts.csv.gz"
+    with gzip.open(counts_multi, "wt", encoding="utf-8") as gz:
+        gz.write("qname,TC,GA,nT\n")
+        for idx in range(400):
+            if idx % 5 == 0:
+                continue  # skipped read in lockstep
+            gz.write(f"gf_{idx:04d},{idx % 4},{idx % 3},30\n")
+    out_trk = tmp_path / "multi_tracks"
+    bt_mod.main(
+        [
+            "--bam",
+            str(g_bam),
+            "--counts",
+            str(counts_multi),
+            "--sample",
+            "S1",
+            "--mut-types",
+            "TC,GA",
+            "--strand",
+            "R",
+            "--format",
+            "bigwig",
+            "--out-dir",
+            str(out_trk),
+            "--normalize",
+            "False",
+        ]
+    )
+    with pyBigWig.open(str(out_trk / "bigwig" / "S1.TC.0.pos.bw")) as bw_tc, pyBigWig.open(
+        str(out_trk / "bigwig" / "S1.GA.0.pos.bw")
+    ) as bw_ga:
+        # Total >=0 coverage must match identically between TC and GA tracks (200 even reads * 4/5 non-skipped = 160)
+        assert bw_tc.values("chr1", 160, 170) == bw_ga.values("chr1", 160, 170)
+        assert bw_tc.values("chr1", 160, 161)[0] == pytest.approx(160.0)
