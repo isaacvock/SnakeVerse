@@ -1,0 +1,117 @@
+# Oligo-library, MPRA amplicon, and targeted fragment (e.g. RESA) recipe.
+# This becomes config/runs/<run-name>.yaml.
+schema_version: 2
+
+# Provenance only: the recipe does not participate in runtime configuration.
+created_from:
+  recipe: oligo_amplicon
+  version: 1
+
+project:
+  name: example_mpra_project
+  run_name: "{{RUN_NAME}}"
+
+assay: generic
+preprocessing:
+  input_stage: raw
+
+samples: config/samples/{{RUN_NAME}}.tsv
+reference: config/references/{{GENOME}}.yaml
+results_dir: results/{{RUN_NAME}}
+
+modules:
+  fastq_qc:
+    enabled: true
+
+  # Enable when reads carry an inline UMI or random clonal barcode to extract
+  # into QNAMEs before trimming and alignment.
+  umi_extraction:
+    enabled: false
+    method: string
+    read1:
+      pattern: ""
+      location: 5prime
+      role: biological
+    read2:
+      pattern: ""
+      location: 5prime
+      role: biological
+
+  trimming:
+    enabled: true
+    tool: fastp
+    # REQUIRED REVIEW: auto lets fastp detect adapters; sequences uses explicit
+    # read1/read2 values (required for cutadapt); none performs quality/length filtering only.
+    adapters:
+      mode: auto
+      read1:
+      read2:
+
+  alignment:
+    enabled: true
+    tool: bowtie2
+
+  mark_duplicates:
+    enabled: false
+
+  # Disabled by default when oligo_counts is active: oligo_counts evaluates paired
+  # mates jointly on raw alignments so per-record samtools filtering cannot orphan mates.
+  bam_filter:
+    enabled: false
+    min_mapq: 10
+    required_flags:
+    excluded_flags: 1804
+    keep_duplicates: true
+    exclude_contigs: []
+
+  umi_deduplication:
+    enabled: false
+
+  bam_qc:
+    enabled: true
+
+  # Fragment-accurate oligo/amplicon counting and optional target-level UMI deduplication.
+  oligo_counts:
+    enabled: true
+    # contig: count fragments per reference sequence (standard oligo/MPRA libraries).
+    # fragment_span: count exact paired-end [start, end, strand] intervals (e.g. RESA).
+    mode: contig
+    # unstranded: accept either sense or antisense read orientation;
+    # forward: SE + / PE (R1+, R2-); reverse: SE - / PE (R1-, R2+).
+    strand_mode: unstranded
+    min_mapq: 10
+    # Optional integer total fragment NM ceiling (set 0 for exact SNV allele matching).
+    max_edit_distance:
+    min_aligned_length: 20
+    min_fragment_length:
+    max_fragment_length:
+    umi:
+      enabled: false
+      method: directional
+      edit_distance: 1
+      qname_regex: "_(?P<umi>[ACGTN]+)$"
+      drop_n: true
+
+  # Keep disabled on multi-thousand-contig synthetic oligo libraries.
+  coverage:
+    enabled: false
+    strand_mode: none
+
+  multiqc:
+    enabled: true
+
+resources:
+  fastqc: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  sra_tools: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  umi_tools_extract: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  fastp: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  cutadapt: {threads: 8, mem_mb: 8000, runtime_min: 240}
+  bowtie2: {threads: 16, mem_mb: 32000, runtime_min: 240}
+  bowtie2_index: {threads: 16, mem_mb: 32000, runtime_min: 240}
+  bwa_mem2: {threads: 16, mem_mb: 32000, runtime_min: 240}
+  bwa_mem2_index: {threads: 2, mem_mb: 32000, runtime_min: 240}
+  hisat3n: {threads: 16, mem_mb: 32000, runtime_min: 240}
+  hisat3n_index: {threads: 16, mem_mb: 32000, runtime_min: 240}
+  samtools_qc: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  oligo_counts: {threads: 2, mem_mb: 8000, runtime_min: 240}
+  multiqc: {threads: 2, mem_mb: 8000, runtime_min: 240}

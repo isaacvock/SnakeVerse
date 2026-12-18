@@ -1,0 +1,2 @@
+# CI pointer config for the generic oligo_amplicon (oligo_counts + target-level UMI dedup) stack.
+run_config: .test/configs/runs/generic_oligo_amplicon.yaml

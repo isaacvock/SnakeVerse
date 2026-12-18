@@ -850,6 +850,7 @@ def required_tools(config: dict[str, Any], rows: list[dict[str, str]]) -> list[s
             "read_mutation_counts",
             "feature_assignment",
             "mutation_tracks",
+            "oligo_counts",
         )
     ):
         tools.append("samtools")
@@ -1969,6 +1970,163 @@ def _validate_eclip(
         errors.append("modules.crosslink_sites.end must be 5prime or 3prime")
 
 
+def _validate_oligo_counts(
+    config: dict[str, Any],
+    samples: list[dict[str, str]],
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    if not module_enabled(config, "oligo_counts"):
+        return
+
+    if config.get("assay") != "generic":
+        errors.append(
+            "modules.oligo_counts is currently supported only for assay: generic"
+        )
+
+    if module_enabled(config, "bam_filter"):
+        warnings.append(
+            "modules.oligo_counts reads bam/raw/{sample}.bam directly to evaluate paired mates jointly; "
+            "modules.bam_filter settings do not filter oligo_counts"
+        )
+
+    oc = module(config, "oligo_counts")
+    mode = str(oc.get("mode") or "contig").strip().lower()
+    if mode not in {"contig", "fragment_span"}:
+        errors.append("modules.oligo_counts.mode must be contig or fragment_span")
+    elif mode == "fragment_span":
+        for sample in _sample_ids(samples):
+            try:
+                if _processed_sample_layout(config, samples, sample) != "paired":
+                    errors.append(
+                        f"Sample {sample} is single-end after preprocessing, but "
+                        "modules.oligo_counts.mode: fragment_span requires paired-end alignments"
+                    )
+            except ValueError:
+                continue
+
+    strand_mode = str(oc.get("strand_mode") or "unstranded").strip().lower()
+    if strand_mode not in {"unstranded", "forward", "reverse"}:
+        errors.append(
+            "modules.oligo_counts.strand_mode must be unstranded, forward, or reverse"
+        )
+
+    min_mapq = oc.get("min_mapq")
+    if min_mapq not in (None, ""):
+        try:
+            iv = int(min_mapq)
+            if iv < 0:
+                raise ValueError
+            aligner = str(module(config, "alignment").get("tool") or "")
+            if (
+                _input_stage(config) != "aligned_bam"
+                and iv > 60
+                and aligner in ALIGNMENT_TOOLS
+                and aligner != "star"
+            ):
+                errors.append(
+                    f"modules.oligo_counts.min_mapq={min_mapq} exceeds the MAPQ range of "
+                    f"aligner '{aligner}' (MAPQ 255 is STAR-specific)"
+                )
+        except (TypeError, ValueError):
+            errors.append("modules.oligo_counts.min_mapq must be an integer >= 0")
+
+    min_aligned = oc.get("min_aligned_length")
+    if min_aligned not in (None, ""):
+        try:
+            if int(min_aligned) < 1:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(
+                "modules.oligo_counts.min_aligned_length must be an integer >= 1"
+            )
+
+    max_nm = oc.get("max_edit_distance")
+    if max_nm not in (None, ""):
+        try:
+            if int(max_nm) < 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(
+                "modules.oligo_counts.max_edit_distance must be an integer >= 0"
+            )
+
+    min_flen_val: int | None = None
+    max_flen_val: int | None = None
+    min_flen = oc.get("min_fragment_length")
+    if min_flen not in (None, ""):
+        try:
+            min_flen_val = int(min_flen)
+            if min_flen_val < 1:
+                min_flen_val = None
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(
+                "modules.oligo_counts.min_fragment_length must be an integer >= 1"
+            )
+
+    max_flen = oc.get("max_fragment_length")
+    if max_flen not in (None, ""):
+        try:
+            max_flen_val = int(max_flen)
+            if max_flen_val < 1:
+                max_flen_val = None
+                raise ValueError
+        except (TypeError, ValueError):
+            errors.append(
+                "modules.oligo_counts.max_fragment_length must be an integer >= 1"
+            )
+
+    if (
+        min_flen_val is not None
+        and max_flen_val is not None
+        and min_flen_val > max_flen_val
+    ):
+        errors.append(
+            "modules.oligo_counts.min_fragment_length must be <= max_fragment_length"
+        )
+
+    umi_raw = oc.get("umi", {})
+    if umi_raw not in (None, "") and not isinstance(umi_raw, dict):
+        errors.append("modules.oligo_counts.umi must be a mapping")
+    else:
+        umi = umi_raw if isinstance(umi_raw, dict) else {}
+        if bool(umi.get("enabled", False)):
+            if module_enabled(config, "umi_deduplication"):
+                errors.append(
+                    "modules.umi_deduplication and modules.oligo_counts.umi are mutually exclusive"
+                )
+            if module_enabled(config, "mark_duplicates"):
+                errors.append(
+                    "modules.mark_duplicates and modules.oligo_counts.umi are mutually exclusive"
+                )
+            if (
+                _input_stage(config) not in {"umi_extracted", "aligned_bam"}
+                and not module_enabled(config, "umi_extraction")
+            ):
+                errors.append(
+                    "modules.oligo_counts.umi requires UMI extraction unless preprocessing.input_stage is umi_extracted"
+                )
+            method = str(umi.get("method") or "directional").strip().lower()
+            if method not in {"directional", "unique"}:
+                errors.append(
+                    "modules.oligo_counts.umi.method must be directional or unique"
+                )
+            try:
+                if int(umi.get("edit_distance", 1)) < 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                errors.append(
+                    "modules.oligo_counts.umi.edit_distance must be an integer >= 0"
+                )
+            try:
+                _validate_qname_regex(
+                    str(umi.get("qname_regex") or r"_(?P<umi>[ACGTN]+)$")
+                )
+            except (ValueError, re.error) as exc:
+                errors.append(str(exc))
+
+
 def validate_resolved_config(
     config: dict[str, Any], samples: list[dict[str, str]]
 ) -> tuple[list[str], list[str]]:
@@ -2010,6 +2168,60 @@ def validate_resolved_config(
     _validate_eclip(config, samples, errors, warnings)
     _validate_mutational_profiling(config, samples, errors, warnings)
     _validate_nrseq(config, samples, errors, warnings)
+
+    if assay not in {"eclip", "mutational_profiling", "nrseq"}:
+        raw_layouts: set[str] = set()
+        for sample in _sample_ids(samples):
+            try:
+                raw_layouts.add(_sample_layout(samples, sample))
+            except ValueError:
+                continue
+        if (
+            module_enabled(config, "umi_extraction")
+            or module_enabled(config, "umi_deduplication")
+            or stage != "raw"
+        ):
+            _validate_umi_settings(config, samples, raw_layouts, errors, warnings)
+            for sample in _sample_ids(samples):
+                try:
+                    _processed_sample_layout(config, samples, sample)
+                except ValueError as exc:
+                    errors.append(str(exc))
+        if module_enabled(config, "inline_barcode_demultiplexing") or any(
+            row.get("inline_barcodes") for row in samples
+        ):
+            _validate_inline_barcodes_common(
+                config,
+                samples,
+                errors,
+                warnings,
+                require_ip_barcode_when_preprocessed=False,
+            )
+        for row in samples:
+            if row.get("sra_id") and not row.get("fastq_1") and not row.get("bam"):
+                if not row.get("sra_layout"):
+                    warnings.append(
+                        f"SRA sample unit {_unit_key(row)} has no sra_layout; "
+                        "defaulting to single-end (set sra_layout to single or paired)"
+                    )
+
+    if stage != "aligned_bam" and aligner == "hisat3n":
+        if assay != "nrseq":
+            try:
+                _hisat3n_base_change(config)
+            except ValueError as exc:
+                errors.append(str(exc))
+        if (
+            not module_enabled(config, "read_mutation_counts")
+            and not module_enabled(config, "mutation_counts")
+            and not str(module(config, "alignment").get("base_change") or "").strip()
+        ):
+            warnings.append(
+                "HISAT-3N alignment has no explicit modules.alignment.base_change; "
+                "defaulting to 'T,C' (set base_change: 'C,T' for bisulfite/C-to-U assays)"
+            )
+
+    _validate_oligo_counts(config, samples, errors, warnings)
 
     if assay != "eclip" and module_enabled(config, "coverage"):
         if module(config, "coverage").get("strand_mode") == "separate":
@@ -2213,6 +2425,9 @@ def command_init_run(args: argparse.Namespace) -> None:
         "ASSAY": args.assay,
         "RECIPE": args.recipe,
     }
+    ref_template = catalog_root / "references" / f"{args.genome}.yaml"
+    if not ref_template.exists():
+        ref_template = catalog_root / "references" / "custom.yaml"
     jobs: list[tuple[Path, Path, bool]] = [
         (
             catalog_root / recipe["run_template"],
@@ -2225,7 +2440,7 @@ def command_init_run(args: argparse.Namespace) -> None:
             False,
         ),
         (
-            catalog_root / "references" / f"{args.genome}.yaml",
+            ref_template,
             config_root / "references" / f"{args.genome}.yaml",
             True,
         ),
@@ -2377,7 +2592,7 @@ def print_default_explanation(config: dict[str, Any]) -> None:
         )
     print("  reference  required fields depend on the enabled modules")
     print(
-        "\nMore detail: ngsflow.py explain preprocessing | trimming | alignment | mutations | features | ezbakr | reference | tool <name>"
+        "\nMore detail: ngsflow.py explain preprocessing | trimming | alignment | oligos | mutations | features | ezbakr | reference | tool <name>"
     )
 
 
@@ -2448,6 +2663,11 @@ def command_explain(args: argparse.Namespace) -> None:
         )
         print(f"  ezbakr_tables: {module(config, 'ezbakr_tables')}")
         print(f"  site_mutation_counts: {module(config, 'site_mutation_counts')}")
+    elif topic[0] in {"oligos", "oligo_counts"}:
+        print(
+            "Fragment-aware oligo/amplicon counting and target-level UMI deduplication are configured under modules.oligo_counts:"
+        )
+        print(f"  oligo_counts: {module(config, 'oligo_counts')}")
     elif topic[0] == "reference":
         print(f"Reference file: {config['_ngsflow']['reference_file']}")
         print(
@@ -2474,7 +2694,7 @@ def command_explain(args: argparse.Namespace) -> None:
         print(tool_path.read_text(encoding="utf-8").rstrip())
     else:
         raise ValueError(
-            "Explain topics: preprocessing, trimming, alignment, mutations, features, ezbakr, reference, or tool <name>"
+            "Explain topics: preprocessing, trimming, alignment, oligos, mutations, features, ezbakr, reference, or tool <name>"
         )
 
 

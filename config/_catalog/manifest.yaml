@@ -2,14 +2,16 @@ catalog_version: 2
 
 assays:
   generic:
-    description: "Generic FASTQ-to-BAM workflow for custom assays."
+    description: "Generic FASTQ-to-BAM and oligo/amplicon counting workflow for custom assays."
     toolbox:
       - fastqc
       - fastp
       - cutadapt
       - sra_tools
+      - umi_tools
       - bowtie2
       - bwa_mem2
+      - hisat3n
       - star
       - samtools
       - deeptools
@@ -18,6 +20,10 @@ assays:
       fastq_to_bam:
         description: "FASTQ QC, trimming, Bowtie2 alignment, BAM filtering, QC, and coverage."
         run_template: recipes/generic_fastq_to_bam.yaml
+        sample_template: samples/generic.tsv
+      oligo_amplicon:
+        description: "Oligo/amplicon & MPRA workflow: trimming, alignment, fragment-level oligo/span counting, and optional contig-UMI deduplication."
+        run_template: recipes/generic_oligo_amplicon.yaml
         sample_template: samples/generic.tsv
 
   rnaseq:

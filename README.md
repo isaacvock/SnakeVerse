@@ -3,7 +3,10 @@
 SnakeVerse is a modular, Snakemake-native framework for common NGS processing.
 It currently supports:
 
-- generic FASTQ-to-BAM processing with Bowtie2, STAR, or BWA-MEM2
+- generic FASTQ-to-BAM processing with Bowtie2, STAR, BWA-MEM2, or HISAT-3N,
+  plus fragment-accurate oligo/MPRA amplicon and targeted fragment-span (e.g.,
+  RESA) quantification (`oligo_amplicon` / `modules.oligo_counts`) with optional
+  target-level `(contig, UMI)` deduplication
 - bulk RNA-seq with STAR and featureCounts, plus optional Salmon or RSEM
 - ENCODE-oriented ATAC-seq with Bowtie2, MACS3, signal tracks, and QC
 - conventional eCLIP and Karimzadeh et al. ecCLIP with inline-barcode
@@ -201,6 +204,19 @@ python config/bin/ngsflow.py init-run \
   --recipe fastq_to_bam \
   --genome hg38 \
   --run-name generic
+```
+
+Oligo-library / MPRA amplicon / targeted fragment-span (e.g., RESA) quantification
+with a custom oligo/amplicon FASTA reference (`--genome` accepts any custom
+reference name and scaffolds `config/references/<name>.yaml` when not in the
+pre-shipped genome catalog):
+
+```bash
+python config/bin/ngsflow.py init-run \
+  --assay generic \
+  --recipe oligo_amplicon \
+  --genome mpra_library \
+  --run-name mpra_counts
 ```
 
 ATAC-seq:

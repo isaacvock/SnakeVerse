@@ -65,8 +65,10 @@ jobs:
             workflow/lib/clip.py \
             workflow/lib/mutprof.py \
             workflow/lib/nrseq.py \
+            workflow/lib/oligo.py \
             workflow/lib/tracks.py \
             workflow/lib/validation.py \
+            workflow/scripts/count_oligos.py \
             workflow/scripts/gtf_to_gene_saf.py \
             workflow/scripts/qname_umi_to_rx.py \
             workflow/scripts/stamp_fastq_barcodes.py \
@@ -96,7 +98,7 @@ jobs:
           sample = [{"sample_id": "s1", "unit_id": "u1", "strandedness": "reverse"}]
           assert rsem_strandedness_arg(sample, "s1") == "--strandedness reverse"
           PY
-          pytest -q tests/test_eclip.py tests/test_mutational_profiling.py tests/test_nrseq.py tests/test_ngsflow_self_contained.py
+          pytest -q tests/test_eclip.py tests/test_mutational_profiling.py tests/test_nrseq.py tests/test_ngsflow_self_contained.py tests/test_oligo_counts.py
 
       - name: Generate CLIP, mutational profiling, and NR-seq fixtures
         run: |
@@ -125,6 +127,8 @@ jobs:
           python config/bin/ngsflow.py explain --configfile .test/configs/generic_bwa_mem2.yaml
           python config/bin/ngsflow.py validate --configfile .test/configs/generic_bwa_mem2.yaml
           python config/bin/ngsflow.py validate --configfile .test/configs/generic_sra.yaml
+          python config/bin/ngsflow.py explain oligos --configfile .test/configs/generic_oligo_amplicon.yaml
+          python config/bin/ngsflow.py validate --configfile .test/configs/generic_oligo_amplicon.yaml
           python config/bin/ngsflow.py explain preprocessing --configfile .test/configs/eclip_encode.yaml
           python config/bin/ngsflow.py validate --configfile .test/configs/eclip_encode.yaml
           python config/bin/ngsflow.py validate --configfile .test/configs/ecclip_2026.yaml
@@ -222,6 +226,12 @@ jobs:
             --recipe from_bam \
             --genome hg38 \
             --run-name smoke-nrseq-bam
+          python config/bin/ngsflow.py init-run \
+            --assay generic \
+            --recipe oligo_amplicon \
+            --genome custom_mpra_oligos \
+            --run-name smoke-oligo
+          test -f config/references/custom_mpra_oligos.yaml
           test -f config/tools/hisat3n.yaml
           test -f config/tools/umi_tools.yaml
           if python config/bin/ngsflow.py validate 2>val-err.txt; then
@@ -235,6 +245,7 @@ jobs:
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/rnaseq.yaml --lint
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/atacseq.yaml --lint
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/generic_bwa_mem2.yaml --lint
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/generic_oligo_amplicon.yaml --lint
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/eclip_encode.yaml --lint
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/ecclip_2026.yaml --lint
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/eclip_preextracted.yaml --lint
@@ -252,6 +263,7 @@ jobs:
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/atacseq.yaml --dry-run --cores 2 --printshellcmds
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/generic_bwa_mem2.yaml --dry-run --cores 2 --printshellcmds
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/generic_sra.yaml --dry-run --cores 2 --printshellcmds
+          snakemake --snakefile workflow/Snakefile --configfile .test/configs/generic_oligo_amplicon.yaml --dry-run --cores 2 --printshellcmds
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/eclip_encode.yaml --dry-run --cores 2 --printshellcmds
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/ecclip_2026.yaml --dry-run --cores 2 --printshellcmds
           snakemake --snakefile workflow/Snakefile --configfile .test/configs/eclip_preextracted.yaml --dry-run --cores 2 --printshellcmds

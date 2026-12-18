@@ -27,6 +27,7 @@ WORKFLOW_LIB_MODULES = [
     ("clip", "lib/clip.py"),
     ("mutprof", "lib/mutprof.py"),
     ("nrseq", "lib/nrseq.py"),
+    ("oligo", "lib/oligo.py"),
     ("refs", "lib/refs.py"),
     ("params", "lib/params.py"),
     ("tracks", "lib/tracks.py"),
@@ -210,6 +211,8 @@ if module_enabled("umi_deduplication"):
     include: workflow_file("rules/common/umi_deduplication.smk")
 if module_enabled("crosslink_sites") or module_enabled("enrichment"):
     include: workflow_file("rules/common/clip_tracks.smk")
+if module_enabled("oligo_counts"):
+    include: workflow_file("rules/common/oligo_counts.smk")
 include: workflow_file("rules/common/multiqc.smk")
 
 if config["assay"] == "generic":

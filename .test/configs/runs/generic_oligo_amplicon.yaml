@@ -1,0 +1,58 @@
+schema_version: 2
+created_from: {recipe: oligo_amplicon, version: 1}
+project: {name: snakeverse_ci, run_name: generic_oligo_amplicon}
+assay: generic
+preprocessing: {input_stage: raw}
+samples: .test/configs/samples/generic.tsv
+reference: .test/configs/references/test_genome.yaml
+results_dir: .test/results/generic_oligo_amplicon
+
+modules:
+  fastq_qc: {enabled: true}
+  umi_extraction:
+    enabled: true
+    method: string
+    read1: {pattern: NNNNNN, location: 5prime, role: biological}
+    read2: {pattern: "", location: 5prime, role: biological}
+  trimming:
+    enabled: true
+    tool: fastp
+    adapters: {mode: auto, read1: null, read2: null}
+  alignment: {enabled: true, tool: bowtie2}
+  mark_duplicates: {enabled: false}
+  bam_filter:
+    enabled: false
+    min_mapq: 10
+    required_flags: null
+    excluded_flags: 1804
+    keep_duplicates: true
+    exclude_contigs: []
+  umi_deduplication: {enabled: false}
+  bam_qc: {enabled: true}
+  oligo_counts:
+    enabled: true
+    mode: contig
+    strand_mode: unstranded
+    min_mapq: 10
+    max_edit_distance: null
+    min_aligned_length: 20
+    min_fragment_length: null
+    max_fragment_length: null
+    umi:
+      enabled: true
+      method: directional
+      edit_distance: 1
+      qname_regex: "_(?P<umi>[ACGTN]+)$"
+      drop_n: true
+  coverage: {enabled: false, strand_mode: none}
+  multiqc: {enabled: true}
+
+resources:
+  fastqc: {threads: 1, mem_mb: 512, runtime_min: 15}
+  umi_tools_extract: {threads: 1, mem_mb: 512, runtime_min: 15}
+  fastp: {threads: 2, mem_mb: 1024, runtime_min: 30}
+  bowtie2: {threads: 2, mem_mb: 2048, runtime_min: 60}
+  bowtie2_index: {threads: 2, mem_mb: 2048, runtime_min: 60}
+  samtools_qc: {threads: 1, mem_mb: 512, runtime_min: 15}
+  oligo_counts: {threads: 1, mem_mb: 1024, runtime_min: 30}
+  multiqc: {threads: 1, mem_mb: 512, runtime_min: 15}

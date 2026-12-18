@@ -1,0 +1,32 @@
+# Custom genome, transcriptome, or synthetic oligo/amplicon reference configuration.
+# Required paths intentionally start blank: set only the files needed by enabled modules.
+reference:
+  name: "{{GENOME}}"
+
+  # REQUIRED for index construction and alignment when no ready index is supplied,
+  # and used by oligo_counts to preserve full reference contig ordering.
+  fasta:
+
+  # REQUIRED only for RNA-seq gene/transcript quantification or GTF-backed features.
+  gtf:
+
+  # Required only by modules such as ATAC-seq TSS enrichment.
+  chrom_sizes:
+
+  # Optional. Used only by BAM filtering when provided; recommended for ATAC-seq.
+  blacklist:
+
+  # Optional. Required only when the ATAC-seq tss_enrichment module is enabled.
+  tss_bed:
+
+  # Leave an index blank to build it under the run's results directory, or
+  # provide a destination where SnakeVerse should reuse or create the index.
+  indexes:
+    bowtie2:
+    star:
+    bwa_mem2:
+    hisat3n:
+
+  # Optional assembly-specific sizes used only by deepTools RPGC and MACS3.
+  effective_genome_size:
+  macs3_genome_size:
